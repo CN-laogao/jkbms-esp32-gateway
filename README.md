@@ -1,7 +1,6 @@
 # JK-BMS ESP32-S3 蓝牙网关
 
-把**极空（JK）保护板**的蓝牙数据，用一块 ESP32-S3 采集下来，通过 MQTT 送到自建 NAS（飞牛 fnOS），  
-存进 InfluxDB、画成 Grafana 看板。**不依赖极空 APP，不需要拆开电池包，不用接通信线。**
+把**极空（JK）保护板**的蓝牙数据，用一块 ESP32-S3 采集下来，通过 MQTT 送到自建 NAS（飞牛 fnOS），存进 InfluxDB、画成 Grafana 看板。**不依赖极空 APP，不需要拆开电池包，不用接通信线。**
 
 > **关键词**：极空保护板 · JK-BMS · 蓝牙 BMS · 磷酸铁锂 · 24S · ESP32-S3 · ESPHome · 电池监控 · 单体电压 · 均衡电流 · InfluxDB · Grafana
 
