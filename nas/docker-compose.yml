@@ -1,0 +1,155 @@
+services:
+  # ── MQTT 入口 ────────────────────────────────────────────────
+  # 板子往这里发数据；telegraf 从这里订阅。
+  # 只绑内网 IP，外网碰不到 1883。
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: jkbms-mosquitto
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - |
+        # 每次启动按 .env 里的用户/密码重建 passwd 文件
+        mosquitto_passwd -b -c /mosquitto/config/passwd "$${MQTT_USER}" "$${MQTT_PASSWORD}"
+        chown mosquitto:mosquitto /mosquitto/config/passwd
+        chmod 640 /mosquitto/config/passwd
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+      - "${LAN_IP:-0.0.0.0}:1883:1883"
+    environment:
+      - TZ=Asia/Shanghai
+      - MQTT_USER=${MQTT_USER}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+    volumes:
+      - ./mosquitto:/mosquitto/config
+    networks: [jknet]
+
+  # ── 时序库 ──────────────────────────────────────────────────
+  influxdb:
+    image: influxdb:2.7
+    container_name: jkbms-influxdb
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      - TZ=Asia/Shanghai
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUX_USER}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUX_PASSWORD}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUX_ORG}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUX_BUCKET}
+      # ★ 保留期只在**首次初始化**时生效。
+      #   一旦库被清空重建，保留期会静默变成默认 7 天，务必和线上 bucket 对齐。
+      - DOCKER_INFLUXDB_INIT_RETENTION=${INFLUX_RETENTION:-26280h}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUX_TOKEN}
+    volumes:
+      - ./data/influxdb:/var/lib/influxdb2
+    networks: [jknet]
+
+  # ── MQTT → InfluxDB ─────────────────────────────────────────
+  telegraf:
+    image: telegraf:1.31
+    container_name: jkbms-telegraf
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    user: "0:0"
+    depends_on: [mosquitto, influxdb]
+    environment:
+      - TZ=Asia/Shanghai
+      # telegraf.conf 里用 ${MQTT_USER} ${MQTT_PASSWORD} ${INFLUX_TOKEN} 引用
+      - MQTT_USER=${MQTT_USER}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - INFLUX_TOKEN=${INFLUX_TOKEN}
+      - INFLUX_ORG=${INFLUX_ORG}
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    networks: [jknet]
+
+  # ── 看板 ────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana-oss:11.2.0
+    container_name: jkbms-grafana
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    user: "0:0"
+    environment:
+      - TZ=Asia/Shanghai
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_PATHS_DATA=/var/lib/grafana
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+    networks: [jknet]
+
+  # ── 反向代理（可选）─────────────────────────────────────────
+  # 直接用 grafana:3000 也行；这里多一层是为了：
+  #  ① 统一入口 / 以后挂 HTTPS
+  #  ② 挡掉某些"访问码校验"中间件反复请求造成的卡顿
+  gfauth:
+    image: nginx:1.27-alpine
+    container_name: jkbms-gfauth
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    depends_on: [grafana]
+    ports:
+      - "${GRAFANA_PORT:-3000}:80"
+    environment:
+      - TZ=Asia/Shanghai
+    command:
+      - sh
+      - -c
+      - |
+        cat > /etc/nginx/conf.d/default.conf <<'NGX'
+        map $$http_origin $$fwd_host {
+            default $$http_host;
+            "~^https?://(?<oh>[^/]+)" $$oh;
+        }
+        map $$http_x_forwarded_proto $$fwd_proto {
+            default $$http_x_forwarded_proto;
+            ""      $$scheme;
+        }
+        server {
+            listen 80;
+            server_name _;
+            resolver 127.0.0.11 ipv6=off valid=10s;
+            location = /access_code_verify {
+                access_log off;
+                add_header Content-Type text/plain always;
+                return 200 "ok";
+            }
+            location / {
+                set $$gf_upstream grafana:3000;
+                proxy_pass http://$$gf_upstream;
+                proxy_set_header Host $$fwd_host;
+                proxy_set_header X-Forwarded-Host $$fwd_host;
+                proxy_set_header X-Forwarded-Proto $$fwd_proto;
+                proxy_set_header X-Real-IP $$remote_addr;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade $$http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_read_timeout 300s;
+                proxy_buffering off;
+                client_max_body_size 50m;
+            }
+        }
+        NGX
+        exec nginx -g 'daemon off;'
+    networks: [jknet]
+
+networks:
+  jknet:
+    driver: bridge

@@ -1,0 +1,17 @@
+# ESPHome 密钥与构建产物
+secrets.yaml
+.esphome/
+*.bin
+*.elf
+*.map
+compile.log
+build*.log
+
+# NAS 侧：真实凭据与数据卷
+nas/.env
+nas/data/
+
+# 编辑器
+.vscode/
+.DS_Store
+Thumbs.db

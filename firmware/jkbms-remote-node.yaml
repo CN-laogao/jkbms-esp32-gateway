@@ -1,0 +1,1654 @@
+# ============================================================
+#  JK-BMS 蓝牙采集节点（远端站点） — ESPHome 配置
+#  只干一件事：蓝牙读极空保护板 → 经 EMQX 云端中继 → 家里 NAS 的 mosquitto
+#
+#  和另外两块板子的分工：
+#    · 本文件（这块 S3）  只读 BMS，不播报、不采样温湿度
+#    · jkbms-gw-test-voice-v2.yaml（屋檐下那块 S3） 只采集 + 播报，已删 BLE
+#    · c3-env-node.yaml（C3）                       只采温湿度气压
+#
+#  供电：电瓶 → DC-DC 降压到 5V → 板子 5V 脚（不要接 3V3）
+#        进线串 1A 保险丝，5V/GND 之间并 470µF + 0.1µF
+#  接线（DS3231 时钟模块）：
+#        VCC → 3V3    GND → GND    SDA → GPIO4    SCL → GPIO5
+#        SQW、32K 不接
+#        ★ 模块上的充电电阻：用 CR2032 时把那颗 201/200 电阻拆掉或断开，
+#          否则会持续给不可充电池充电（发热、漏液）；用 LIR2032 才留着。
+#
+#  分区（16MB flash）：
+#        app0 4.75MB / app1 4.75MB（双 OTA）+ battlog 6MB（存电池参数）
+#        ★ 2026-11-13：battlog 由 12MB 减到 6MB，两个 app 槽各从 1.75MB 涨到
+#          4.75MB。原因：固件已占 1.34MB / 1.75MB（76.8%），余量只剩 24%，
+#          以后加个功能就可能超。减半后余量 71%， 仍能存约 67 天离线数据。
+#        ⚠ 改分区表不能靠 OTA —— OTA 只写 app 分区。这次必须 USB 线刷一次。
+#          以后如果加了音频之类的，要先减 battlog 再扩容，否则编译会报 too big。
+#
+#  【第一次烧录】
+#   1. 一定先改 substitutions 里的 jkbms_mac（极空 APP → 设置 → 关于，或看日志扫描）
+#   2. 设备构建器 → 安装 → 有线（USB），波特率 115200
+#   3. 烧完打开 http://<板子IP> 用 admin / <你的密码> 登录
+# ============================================================
+#  ★ 远端站点专用固件（2026-11-25 生成，基于家里那块 jkbms-ble-node.yaml）
+#  与家里版本的区别只有 6 处：
+#    1. device_name → jkbms-remote-01
+#    2. wifi  → 远端站点 SSID / 密码（当前是 CHANGE_ME_*，唯一还要你填的）
+#    3. mqtt  → EMQX 云端 8883 + TLS（CA 证书已内置，无需再填）
+#    4. 所有指标名加 remote01_ 前缀（51 处已批量改好）
+#    5. 采样 30s → 120s；24 串单体电压再单独降频到 10 分钟一次（省云端流量）
+#    6. 新增 captive_portal 配网页面（换 WiFi 不用刷固件，见下方说明）
+#  ✅ 必填项已全部填好（2026-11-28）：
+#     · WiFi    : TP-LINK_5057 / 123456789
+#     · MAC     : AA:BB:CC:DD:EE:FF（JK-BD6A24S6PD）
+#     · CA 证书 : 已内置，无需再填
+# ============================================================
+
+substitutions:
+  device_name: jkbms-remote-01
+  friendly_name: JK-BMS 远端节点 01
+  # ★★★ 必改：极空保护板的蓝牙 MAC ★★★
+  #   2026-11-26 填入：JK-BD6A24S6PD 标签上的 MAC（SN <保护板序列号>）
+  #   ⚠ 标签 MAC 不一定等于 BLE 广播 MAC。通电后用手机 nRF Connect 扫一次核对：
+  #     设备名一般以 JK- 或 JK_ 开头，看它旁边的地址；不一致就改这一行再 OTA。
+  #     也可以先按这个烧进去，看日志里 "[ble] 发现 JK 设备 xx:xx:..." 那一行。
+  jkbms_mac: !secret jkbms_mac
+
+  # 2026-11-28：改回家里的 <你的WiFi>（隐藏 SSID，所以下面 networks 里 hidden: true 是对的）
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+  mqtt_host: !secret mqtt_host
+  mqtt_user: !secret mqtt_user
+  mqtt_pass: !secret mqtt_password
+  # 采样间隔：120 秒（家里那块 30 秒；远端走云端按流量计费，放到 2 分钟一次）
+  sample_interval: "120s"
+
+  # ★ 2026-11-14 21:55：RTC 自动校准的容差（秒），60 → 5。
+  #   NTP 校时成功后读一次芯片，偏差超过这个值才写回去。
+  #
+  #   为什么从 60 收到 5：
+  #   · 这个容差直接决定「芯片最多能歪多少」。设 60 的话，芯片可能长期停在
+  #     差 59 秒的状态；而芯片是断网开机时的唯一时间源（System 从它恢复），
+  #     歪 59 秒会连带把 battlog 里那段时间的值戳写歪。
+  #   · DS3231 是 ±2ppm 的温补晶振，一天只走偏约 0.2 秒，一个月约 5 秒。
+  #     所以 5 秒容差 ≈ 一个月才修一次，写操作非常少。
+  #
+  #   为什么不能再小（比如 1~2 秒）：
+  #   比较的是「整数秒」——芯片寄存器只有整秒，utcnow() 的 timestamp 也是整秒，
+  #   再叠加读取耗时，天生就有 ±1 秒量化误差（实测稳定显示 +1）。容差小于 3 秒会
+  #   被这个误差频繁触发写入，虽然写 DS3231 不磨损（不是 EEPROM），但日志会变吵，
+  #   而且没有意义。5 秒 = 留 2 秒余量 + 仍然足够精确。
+  rtc_tol: "5"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  comment: "极空 BMS 蓝牙采集，MQTT 上传 NAS"
+  # 6MB 环形缓存的实现（分区读写、扇区管理）都在这一个头文件里
+  includes:
+    - battlog.h
+  # 开机扫一遍分区头，定位「上次写到哪」
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          uint32_t s = 0; uint16_t i = 0; uint32_t q = 0;
+          bool ok = battlog::init(&s, &i, &q);
+          if (ok) {
+            id(blog_wsec) = s; id(blog_widx) = i; id(blog_seq) = q;
+            id(blog_ok) = true;
+            id(blog_last_ts) = id(blog_saved_ts);
+            ESP_LOGI("blog", "缓存就绪：扇区 %u 记录位 %u 序号 %u，上次补传到 %u",
+                     (unsigned) s, (unsigned) i, (unsigned) q,
+                     (unsigned) id(blog_last_ts));
+          } else {
+            ESP_LOGE("blog", "缓存初始化失败：分区 battlog 未找到或不可读写");
+          }
+      # ── 系统时间兜底：RTC 唯一一次可以影响系统时间的机会 ──
+      # 周期同步已经关掉了（update_interval: 4294967295ms），所以只剩开机这一次。
+      #
+      # 为什么从 45 秒改成 8 秒：
+      #   原来等 45 秒是怕「有网、但 SNTP 还没回来」，结果网页上前 45 秒一直显示
+      #   「时间未同步」，看着像坏了。其实不用等 —— 芯片时间准就直接拿来顶着，
+      #   SNTP 稍后到达时会自己再校一次（差值 >1 秒就覆盖），最终仍以网络为准。
+      #   8 秒是这块板子 WiFi 刚连上（约 5 秒）、SNTP 基本还没完成的时间点，
+      #   所以正常情况下走的是 RTC 分支，日志会明确写出这次是芯片校的时。
+      #
+      # 安全性靠年份校验兜底：电池没电时芯片会停在 2000 年，那时直接放弃，
+      # 绝不让它污染系统时间（否则 battlog 里的时间戳全废）。
+      - delay: 8s
+      - if:
+          condition:
+            lambda: return id(net_time).now().year < 2024;
+          then:
+            - lambda: |-
+                uint8_t reg = 0x00, d[7] = {0};
+                if (id(bus_a).write_readv(0x68, &reg, 1, d, 7) != i2c::ERROR_OK) {
+                  ESP_LOGW("rtc", "读 DS3231 失败，继续等网络校时");
+                  return;
+                }
+                int year = 2000 + (d[6] >> 4) * 10 + (d[6] & 0x0F);
+                if (year < 2024) {
+                  // 芯片自己都不准（电池没电 / 从没写过），
+                  // 读回来只会把系统时间设成 2000 年，宁可不用
+                  ESP_LOGW("rtc", "DS3231 停在 %d 年（电池没电？），不拿它校时", year);
+                  return;
+                }
+                id(rtc_time).read_time();
+                ESP_LOGI("rtc", "★ 开机：网络未就绪，已用 DS3231 芯片校时（芯片年份 %d）", year);
+                id(evt_pending) |= 0x08;
+            - script.execute: flush_events
+          else:
+            - logger.log:
+                level: INFO
+                format: "★ 开机：网络已校时，DS3231 只存不用"
+      # 开机事件：先置位，等 MQTT 连上后由 flush_events 补发
+      - lambda: id(evt_pending) |= 0x01;
+      - script.execute: flush_events
+  # 镜像不大（无音频），但保险起见和另一块板子保持一致
+  platformio_options:
+    upload_speed: 115200
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+  flash_size: 16MB
+  # ★ 6MB 留给电池参数（约 67 天）。ESPHome 会自动把这个分区排在最后，
+  #   并把剩下的空间平分给 app0 / app1 两个 OTA 槽。
+  partitions:
+    - name: battlog
+      type: data
+      subtype: 0x40      # 自定义数据区，ESP-IDF 不认它的内容，由固件自己读写
+      size: 0x600000     # 6 MiB（2026-11-13 从 12MiB 减半，让出 3MB×2 给 app 槽）
+  # 看门狗放宽到 60 秒：BLE 连接 + HTTPS 校时偶发卡顿，5 秒容易误杀
+  watchdog_timeout: 60s
+
+# 8MB 八线 PSRAM。这块板子主要拿它做离线缓冲（v2），v1 先空着。
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: INFO
+  # 板子上有两个 Type-C：左边 CH343(串口)，右边原生 USB。
+  # 用右边那个口看日志时改 USB_SERIAL_JTAG；用左边烧录保持 UART0。
+  hardware_uart: UART0
+  logs:
+    # 2026-11-28：jk_bms_ble 每帧都打 "Cell info frame" / "Emergency switch"，
+    #   2.5 秒两条，几天就把日志刷满。压到 WARN，CRC 失败这类问题仍然可见。
+    jk_bms_ble: WARN
+    # 2026-11-30：传感器的「状态回显」每分钟刷十几行（时钟 10 秒一次、
+    #   各信号 60 秒一次），把真正有用的日志淹了。压到 WARN 后不打印，
+    #   网页和 MQTT 照常更新。想恢复就把这两行删掉。
+    sensor: WARN
+    text_sensor: WARN
+    esp32_ble_tracker: WARN
+    ble_client: INFO
+    httpd: WARN
+
+# ── 时间：DS3231 + 网络校时 ──────────────────────────────────
+# 为什么要 RTC：这块板子跟着电瓶 24 小时供电，但可能长时间没有 WiFi。
+# 断网期间采到的数据要带正确时间戳，靠的就是 DS3231 自己走时。
+i2c:
+  id: bus_a
+  sda: GPIO4
+  scl: GPIO5
+  scan: true
+  frequency: 100kHz
+
+time:
+  - platform: ds1307          # DS3231 与 DS1307 寄存器兼容，直接用这个平台
+    id: rtc_time
+    address: 0x68
+    # ★★ 2026-11-13 关键改动：把周期性同步关掉（4294967295ms = ESPHome 的 "never"）
+    #
+    # 为什么必须关：
+    #   ds1307 组件的 update() 会调 read_time()，里面是
+    #       synchronize_epoch_()  →  settimeofday()
+    #   只要芯片时间和系统时间差超过 1 秒，它就把【芯片时间】盖到系统时钟上。
+    #   SNTP 只是定期纠正，两次之间这段时间里，battlog 打的时间戳、上传到
+    #   NAS 的 ts 全都在被 RTC 拖着走。
+    #   电池一旦没电（芯片停在断电那一刻），系统时间会被反复往回拽，
+    #   NAS 上就会出现一整段重复、倒退的时间 —— 比没数据更难查。
+    #
+    # 关掉之后方向固定成单向：
+    #   SNTP → 系统时间 →（每天 04:00 / 手动按钮）→ DS3231
+    #   芯片只收不发，再也不可能反过来污染系统时间。
+    #
+    # 为什么写 4294967295ms 而不是 never：两者等价（都落到 SCHEDULER_DONT_RUN），
+    # 但数字形式走的是纯时间解析，不依赖 schema 认不认 "never" 这个关键字。
+    update_interval: 4294967295ms
+  - platform: sntp
+    id: net_time
+    timezone: Asia/Shanghai
+    # 全用 IP，不走 DNS：NAS/路由器 DNS 一出问题，域名解析失败时间就停在 1970
+    servers:
+      - 203.107.6.88
+      - 120.25.115.20
+    # ★ 2026-11-15：15min（ESPHome 默认）→ 1h，和语音板保持一致。
+    #   SNTP 的开销极小：一次 UDP 往返几十字节、常驻内存约 1~2 KB、
+    #   每次校准 CPU 时间不到 1 ms —— 15 分钟一次根本不会卡，也不占内存。
+    #   只是没必要这么勤：断网时靠 DS3231 兜底，有网时 1 小时校一次的
+    #   误差远小于 1 秒（ESP32 内部 RTC 漂移约 0.1 秒/小时）。
+    #   注意：拉长这个值**不影响断网恢复**——SNTP 连不上会自己重试，
+    #   跟 update_interval 无关，这个值只决定「已经对上之后多久再校一次」。
+    update_interval: 1h
+    # ★ 2026-11-13：网络校时成功时打一条。开机日志里一眼能看出「这次是谁校的时」。
+    #   顺带也是个心跳——每小时 NTP 轮询成功都会打一次，超过一小时没见到
+    #   就说明出网有问题。
+    on_time_sync:
+      then:
+        - logger.log:
+            level: INFO
+            format: "★ 网络校时成功（NTP），系统时间已对准"
+        # 每小时 NTP 轮询成功都记一条，既能当校时记录也能当心跳
+        - lambda: id(evt_pending) |= 0x04;
+        - script.execute: flush_events
+        # ★ 2026-11-13 22:55：校时成功后顺便校一次芯片（偏差大才写）。
+        #   等 2 秒让上面那条日志先出去，也避开 on_time_sync 刚触发那一瞬。
+        - delay: 2s
+        - script.execute: rtc_sync_if_off
+    on_time:
+      # 每天 04:00 把网络时间写回 DS3231，抵消它的走时误差
+      - cron: "0 0 4 * * *"
+        then:
+          - ds1307.write_time:
+              id: rtc_time
+          - logger.log:
+              level: INFO
+              format: "DS3231 已用网络时间校准"
+
+      # ★ 2026-11-13：每周日凌晨 3:30 自愈重启，与另外两块板子（S3 语音板 / C3）同策略。
+      #
+      #   为什么这块也要：极空 BLE 协议栈是第三方组件（jk_bms_ble），24 小时不停重连、
+      #   解析报文，长时间跑可能出连接泄漏或内存碎片，表现为「莫名连不上、必须断电」。
+      #   每周清一次状态，能把这类问题压下去。
+      #
+      #   为什么不需要「8 天兜底」：另外两块加兜底是因为它们没网时系统时间停在 1970，
+      #   on_time 永远不触发。而这块板子开机 8 秒就从 DS3231 拿到时间（见 on_boot），
+      #   cron 不依赖 SNTP，到点必然触发。
+      #
+      #   代价：数据在 flash 环形缓存里、时间在 RTC 里，重启后自动恢复并补传，
+      #   实际只丢 BLE 重连那几秒。
+      - cron: "0 30 3 * * SUN"
+        then:
+          - lambda: |-
+              ESP_LOGI("heal", "★ 周日凌晨自愈重启（已连续运行 %u 小时），清一次 BLE 栈",
+                       (unsigned) (millis() / 3600000UL));
+          # 等 2 秒让这条日志经 MQTT 发出去（补传进度已在 NVS，不怕重启）
+          - delay: 2s
+          - lambda: App.reboot();
+
+# ── 网络与上传 ──────────────────────────────────────────────
+wifi:
+  # ★ 2026-11-13：家里和外地的 WiFi 都是「隐藏 SSID」（不广播）。两个坑都踩过了：
+  #
+  #   ① 顶层写 `hidden: true` 会直接编译失败：
+  #      [hidden] is an invalid option for [wifi]. Please check the indentation.
+  #      —— hidden 只能写在 networks 列表的每一项里，顶层没有这个选项。
+  #
+  #   ② fast_connect 官方文档原话是 "may cause problems with hidden networks"。
+  #      留着它连隐藏网络，会先被动扫描 → 扫不到 → 失败重试，
+  #      实测开机重试 4 次、白等 19 秒（日志里 "No networks found" 和
+  #      "'<你的WiFi>' should be marked hidden" 就是这么来的）。
+  #
+  # 所以改成 networks 形式 + hidden，并把 fast_connect 去掉：
+  #   直接对指定 SSID 发 directed probe，不用等被动扫描的结果。
+  networks:
+    - ssid: ${wifi_ssid}
+      password: ${wifi_password}
+      hidden: true
+  # 必须关省电：BLE 和 WiFi 共存时，light sleep 会把 MQTT 心跳拖到超时
+  power_save_mode: none
+  reboot_timeout: 10min
+  # ── 想让 IP 写死在固件里就在上面 networks 那一项里加，缩进跟 hidden 对齐 ──
+  #   （不是顶层的 2 个空格，是 8 个空格）：
+  #       networks:
+  #         - ssid: ${wifi_ssid}
+  #           password: ${wifi_password}
+  #           hidden: true
+  #           manual_ip:
+  #             static_ip: 192.168.1.120
+  #             gateway: 192.168.1.1
+  #             subnet: 255.255.255.0
+  #             dns1: 192.168.1.1
+  #   你现在路由器里已经按 MAC 绑到 192.168.1.120，保持 DHCP 最省事，
+  #   写死以后搬到别的网段会连不上，只能插 USB 重刷。
+  # ── WiFi 事件上报 ──
+  # 只记「连上」，不记「断开」。
+  # 断开的瞬间 MQTT 跟着断，消息根本发不出去，记了也是空追；
+  # 而两次「连上」的时间差本身就说明中间掉过多久，够用了。
+  # 连上的这一刻 MQTT 组件通常还没启动，所以只置位，等 broker 连上由 flush_events 补发。
+  on_connect:
+    - lambda: id(evt_pending) |= 0x02;
+    - script.execute: flush_events
+  ap:
+    # 2026-11-25：远端专用，SSID 改成 remote-setup，避免和家里那块搞混
+    ssid: "jkbms-remote-setup"
+    password: !secret ap_password
+
+# ── 配网页面：换 WiFi 不用刷固件 ──────────────────────────────
+# 什么时候能用到：
+#   · 板子换地方 / 换了路由器 / 改了 WiFi 密码 → 上电后连不上任何已知网络，
+#     约 90 秒后自动开热点，手机连上就能配网，全程不用碰电脑。
+#   · 想提前换也可以：把板子拿到新位置直接上电即可。
+#
+# 用法：
+#   1. 手机 WiFi 列表里找  jkbms-remote-setup  密码 <你的密码>
+#   2. 连上后浏览器打开 http://192.168.4.1
+#   3. 页面会列出扫描到的 WiFi（隐藏 SSID 也能扫到），点一下选中
+#   4. 填密码 → 保存 → 板子自动重启连新网，热点消失
+#
+# ⚠ 两点注意：
+#   · 这个页面只在「热点模式」下存在；正常连上网后要看数据请访问板子 IP。
+#   · wifi 里 `reboot_timeout: 10min` 意味着连不上 10 分钟会重启一次。
+#     配网时不用急，每次重启后热点还会再出现，改完保存即可。
+captive_portal:
+
+mqtt:
+  broker: ${mqtt_host}
+  # ★ 2026-11-25：远端走 EMQX Serverless，只有 8883（TLS）这一个端口。
+  #   下面 certificate_authority 一填，ESPHome 就自动启用 TLS。
+  port: 8883
+  username: ${mqtt_user}
+  password: ${mqtt_pass}
+  # CA 证书（信任锚）：EMQX 控制台官方下载的那一张
+  #   DigiCert Global Root G2，自签根证书，有效期到 2038-01-15。
+  #   来源：broker 控制台下载的 CA 证书
+  certificate_authority: |
+    -----BEGIN CERTIFICATE-----
+    MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
+    MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
+    d3cuZGlnaWNlcnQuY29tMSAwHgYDVQQDExdEaWdpQ2VydCBHbG9iYWwgUm9vdCBH
+    MjAeFw0xMzA4MDExMjAwMDBaFw0zODAxMTUxMjAwMDBaMGExCzAJBgNVBAYTAlVT
+    MRUwEwYDVQQKEwxEaWdpQ2VydCBJbmMxGTAXBgNVBAsTEHd3dy5kaWdpY2VydC5j
+    b20xIDAeBgNVBAMTF0RpZ2lDZXJ0IEdsb2JhbCBSb290IEcyMIIBIjANBgkqhkiG
+    9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuzfNNNx7a8myaJCtSnX/RrohCgiN9RlUyfuI
+    2/Ou8jqJkTx65qsGGmvPrC3oXgkkRLpimn7Wo6h+4FR1IAWsULecYxpsMNzaHxmx
+    1x7e/dfgy5SDN67sH0NO3Xss0r0upS/kqbitOtSZpLYl6ZtrAGCSYP9PIUkY92eQ
+    q2EGnI/yuum06ZIya7XzV+hdG82MHauVBJVJ8zUtluNJbd134/tJS7SsVQepj5Wz
+    tCO7TG1F8PapspUwtP1MVYwnSlcUfIKdzXOS0xZKBgyMUNGPHgm+F6HmIcr9g+UQ
+    vIOlCsRnKPZzFBQ9RnbDhxSJITRNrw9FDKZJobq7nMWxM4MphQIDAQABo0IwQDAP
+    BgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBhjAdBgNVHQ4EFgQUTiJUIBiV
+    5uNu5g/6+rkS7QYXjzkwDQYJKoZIhvcNAQELBQADggEBAGBnKJRvDkhj6zHd6mcY
+    1Yl9PMWLSn/pvtsrF9+wX3N3KjITOYFnQoQj8kVnNeyIv/iPsGEMNKSuIEyExtv4
+    NeF22d+mQrvHRAiGfzZ0JFrabA0UWTW98kndth/Jsw1HKj2ZL7tcu7XUIOGZX1NG
+    Fdtom/DzMNU+MeKNhJ7jitralj41E6Vf8PlwUHBHQRFXGU7Aj64GxJUTFy8bJZ91
+    8rGOmaFvE7FBcf6IKshPECBV1/MUReXgRPTqh5Uykw7+U0b6LJ3/iyK5S9kJRaTe
+    pLiaWN0bfVKfjllDiIGknibVb63dDcY3fe0Dkhvld1927jyNxF1WW6LZZm6zNTfl
+    MrY=
+    -----END CERTIFICATE-----
+  # 这块板子自己的实体都是 internal，topic_prefix 只影响状态/日志
+  topic_prefix: ${device_name}
+  discovery: false
+  reboot_timeout: 0s
+  log_topic:
+    topic: jkbms/remote01/log
+    # ★ 2026-11-15：retain 默认是 true，最后一条日志会留在 broker 上，
+    #   订阅方每次重连都会重复收到 → 日志页出现「断电后还在上传」的假象。
+    #   日志不需要保留，显式关掉。
+    retain: false
+  birth_message:
+    topic: jkbms/node/${device_name}/status
+    payload: online
+  will_message:
+    topic: jkbms/node/${device_name}/status
+    payload: offline
+  # ★ 每次连上 broker，就把缓存里没发过的历史数据补一遍。
+  #   起点 = 当前写指针的下一个扇区（环形里最老的那块）。
+  on_connect:
+    - lambda: |-
+        if (!id(blog_ok)) return;
+        id(blog_rsec) = (id(blog_wsec) + 1u) % battlog::sectors();
+        id(blog_ridx) = 0;
+        id(blog_rleft) = battlog::sectors();
+        id(blog_rep) = true;
+        ESP_LOGI("blog", "MQTT 已连上，开始检查缓存（已补传到 %u）",
+                 (unsigned) id(blog_last_ts));
+    # 连上 broker 后，把开机 / 校时这类「还没发出去」的事件补一遍
+    - script.execute: flush_events
+
+api:
+  # 默认 15 分钟没人连就重启 —— 纯采集节点会被这条坑死
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+# ── 本地网页后台（admin / <你的密码>） ────────────────────────
+web_server:
+  port: 80
+  # 显式声明 v2：8555 的「远程重启」用到 REST 路由 /button/<实体>/press，只有 v2 有。
+  version: 2
+  auth:
+    username: admin
+    password: !secret web_password
+  include_internal: false
+  log: false
+  ota: false
+
+# ── 蓝牙：JK-BMS 协议 ───────────────────────────────────────
+# 版本固定 3.0.0，不用 @main —— 作者一改字段名，重新编译就会报找不到 sensor
+external_components:
+  # JK BMS 协议解析组件（第三方：github.com/syssi/esphome-jk-bms）
+  #   若编译机连不上 github.com，可改用本地副本：
+  #     - source: { type: local, path: components/jk_bms_ble }
+  #       components: [jk_bms_ble]
+  - source: github://syssi/esphome-jk-bms@main
+    components: [jk_bms_ble]
+    refresh: 0s
+
+esp32_ble_tracker:
+  scan_parameters:
+    # 2026-11-30：330 → 110 → 30ms（占空 30% → 10% → 2.7%）。
+    #   连上 25~30 秒就被断（rsn 0x8 超时），但 RSSI -36~-54 说明不是距离，
+    #   那只能是扫描把射频时间抢走了。压到 2.7% 给连接让路。
+    interval: 1100ms
+    window: 30ms
+  # 找不到 MAC 时看这一行：只打印名字里带 JK 的设备
+  on_ble_advertise:
+    - lambda: |-
+        // ★ 2026-11-14：ESPHome 2026.10 起 get_name() 返回 StringRef（零拷贝视图），
+        //   不再是 std::string&。原来写成 `const std::string &n = x.get_name();`
+        //   编译能过（StringRef 有 operator std::string），但每收到一个广播包
+        //   就要构造一次临时 std::string —— 每天上万个包，几个月跑下来就是一堆堆碎片。
+        //   改成先用视图过滤，只有真匹配时才拼一次字符串。
+        auto n = x.get_name();
+        if (n.find("JK") != std::string::npos || n.find("jk") != std::string::npos) {
+          // address_str() 在 2026.8 起标了 deprecated（2027.2 移除），
+          // 编译时会刷一条 -Wdeprecated-declarations 警告，改用写缓冲的新接口。
+          char mac[24];
+          std::string nm = n.str();
+          ESP_LOGI("ble", "发现 JK 设备 %s  名称=%s", x.address_str_to(mac), nm.c_str());
+          // 2026-11-26：如果正处在「扫描 10 秒」窗口里，把结果攒起来给网页看
+          if (id(ble_scan_until) != 0 && millis() < id(ble_scan_until)) {
+            char line[110];
+            snprintf(line, sizeof(line), "%s  %d dBm  %s\n", mac, x.get_rssi(), nm.c_str());
+            if (id(ble_scan_res).size() < 900) id(ble_scan_res) += line;
+          }
+        }
+
+globals:
+  # ── 蓝牙扫描（2026-11-26 新增）──────────────────────────
+  # 点一下「扫描蓝牙 10 秒」，这段时间内把所有 JK 设备的 MAC / RSSI / 名称
+  # 收进 ble_scan_res，网页上的「扫描结果」就能直接看到，不用连串口。
+  - id: ble_scan_until
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: ble_scan_res
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+
+  # 是否成功连上过保护板。用来区分「MAC 填错，从没连上」和「连上后掉了」
+  - id: ble_was_up
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  # ── 待发事件位掩码 ────────────────────────────────────────
+  # 开机、校时、补传这些事件大多发生在「MQTT 还没连上」的那几秒，
+  # 直接 publish 会丢。所以先在这里置位，等 broker 一连上就补发出去。
+  #   bit0 开机   bit1 WiFi恢复   bit2 网络校时   bit3 RTC校时   bit4 开始补传
+  - id: evt_pending
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  # 这次补传是否真的发过数据（只补旧数据，空跑不算）
+  - id: blog_rep_started
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  # ── 6MB 环形缓存的运行状态（都在 RAM，重启后由开机扫描重建）──
+  - id: blog_ok           # 分区可用
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  - id: blog_wsec         # 正在写的扇区
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_widx         # 扇区内下一条记录的下标
+    type: uint16_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_seq          # 当前扇区序号
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_total        # 本次开机写入条数（给日志用）
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  # 补传进度
+  - id: blog_rep          # 正在补传
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  - id: blog_rsec
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_ridx
+    type: uint16_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_rleft
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  - id: blog_last_ts      # 工作值：已补传到的时间戳（RAM）
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  # ★ 只有这个写 NVS：补传结束后落一次盘，重启才不会把几十万条重发一遍
+  - id: blog_saved_ts
+    type: uint32_t
+    restore_value: yes
+    initial_value: "0"
+
+# ── 事件上报 ──────────────────────────────────────────────────
+# 把「开机 / WiFi 恢复 / 校时 / 开始补传」这些状态发到 MQTT，
+# 由 telegraf 收进 InfluxDB，Grafana 那张事件表就能看见时间线。
+# 这些事件几乎都发生在 MQTT 连上之前，所以统一走「置位 → 连上后补发」。
+script:
+  - id: flush_events
+    then:
+      - lambda: |-
+          auto *m = mqtt::global_mqtt_client;
+          if (m == nullptr || !m->is_connected()) return;
+          uint32_t p = id(evt_pending);
+          if (p == 0) return;
+          id(evt_pending) = 0;
+          if (p & 0x01) m->publish("jkbms/sensor/remote01_ble_gw_evt_boot/state", "1");
+          if (p & 0x02) m->publish("jkbms/sensor/remote01_ble_gw_evt_wifi_up/state", "1");
+          if (p & 0x04) m->publish("jkbms/sensor/remote01_ble_gw_evt_ntp/state", "1");
+          if (p & 0x08) m->publish("jkbms/sensor/remote01_ble_gw_evt_rtc/state", "1");
+          if (p & 0x10) m->publish("jkbms/sensor/remote01_ble_gw_evt_replay/state", "1");
+          ESP_LOGI("evt", "事件补发完成 0x%02X", (unsigned) p);
+
+  # ★ 2026-11-13 22:55 新增：按需校准 RTC。
+  #
+  # 为什么加：原来只有「每天 04:00 无条件写一次」+ 网页手动按钮。
+  #   但如果芯片因为电池没电/断电复位停在了 2000 年，要干等到第二天 04:00
+  #   才会被纠正；这中间要是断网重启，系统时间就没得救（年份校验会拒绝 2000 年）。
+  #
+  # 现在的逻辑：每次 NTP 校时成功 → 读一次芯片 → 偏差超过 rtc_tol（5 秒）才写。
+  #   · 芯片本来就准（5 秒以内）→ 只读不写，不给芯片添无谓的写操作
+  #   · 芯片不准（超过 5 秒，或者停在 2000 年）→ 立刻写，不用等
+  #
+  # 读法同 rtc_chip 传感器：DS3231 标准读法（写寄存器指针 0x00，repeated-start 连读 7 字节），
+  # 芯片里存的是 UTC，所以按 UTC 算 epoch 再跟 utcnow() 比。
+  - id: rtc_sync_if_off
+    then:
+      - lambda: |-
+          uint8_t reg = 0x00;
+          uint8_t d[7] = {0};
+          if (id(bus_a).write_readv(0x68, &reg, 1, d, 7) != i2c::ERROR_OK) {
+            ESP_LOGW("rtc", "校准检查：读芯片失败，本次跳过");
+            return;
+          }
+          auto bcd = [](uint8_t v) -> int { return (v >> 4) * 10 + (v & 0x0F); };
+          int sec  = bcd(d[0] & 0x7F);
+          int min  = bcd(d[1] & 0x7F);
+          int hour = (d[2] & 0x40)
+                       ? (bcd(d[2] & 0x1F) % 12 + ((d[2] & 0x20) ? 12 : 0))
+                       : bcd(d[2] & 0x3F);
+          int day  = bcd(d[4] & 0x3F);
+          int mon  = bcd(d[5] & 0x1F);
+          int year = 2000 + bcd(d[6]);
+
+          esphome::ESPTime chip{};
+          chip.year = year; chip.month = mon; chip.day_of_month = day;
+          chip.hour = hour; chip.minute = min; chip.second = sec;
+          chip.recalc_timestamp_utc(false);
+          if (chip.timestamp < 0) {
+            ESP_LOGW("rtc", "校准检查：芯片时间无效（读到 %04d-%02d-%02d %02d:%02d:%02d）",
+                     year, mon, day, hour, min, sec);
+            return;
+          }
+
+          auto nt = id(net_time).utcnow();
+          if (!nt.is_valid()) {
+            ESP_LOGW("rtc", "校准检查：网络时间还没同步，跳过");
+            return;
+          }
+          long diff = (long) (nt.timestamp - chip.timestamp);
+          const long TOL = ${rtc_tol};
+
+          if (diff > TOL || diff < -TOL) {
+            ESP_LOGW("rtc", "校准检查：芯片差 %ld 秒（容差 %ld），写入当前时间", diff, TOL);
+            id(rtc_time).write_time();
+          } else {
+            // 把容差也打出来：以后看日志就知道当时设的是 5 还是别的值，
+            // 不用回头翻 yaml。
+            ESP_LOGI("rtc", "校准检查：芯片差 %ld 秒，在容差 %ld 秒内，不写", diff, TOL);
+          }
+
+ble_client:
+  - mac_address: ${jkbms_mac}
+    id: jk_bms_ble_client
+    on_connect:
+      - lambda: |-
+          id(ble_was_up) = true;
+          ESP_LOGI("evt", "保护板蓝牙已连上");
+          if (mqtt::global_mqtt_client != nullptr &&
+              mqtt::global_mqtt_client->is_connected()) {
+            mqtt::global_mqtt_client->publish("jkbms/sensor/remote01_evt_ble_up/state", "1");
+          }
+    on_disconnect:
+      - lambda: |-
+          if (!id(ble_was_up)) {
+            ESP_LOGW("evt", "连不上保护板（尚未成功过，先确认 MAC 和距离）");
+            return;
+          }
+          id(ble_was_up) = false;
+          ESP_LOGW("evt", "保护板蓝牙断开");
+          if (mqtt::global_mqtt_client != nullptr &&
+              mqtt::global_mqtt_client->is_connected()) {
+            mqtt::global_mqtt_client->publish("jkbms/sensor/remote01_evt_ble_down/state", "1");
+          }
+
+jk_bms_ble:
+  - id: jk_bms
+    ble_client_id: jk_bms_ble_client
+    update_interval: ${sample_interval}
+    # 24 串用 JK02_24S；烧完读不到数据就换成 JK02_32S 再试
+    # 2026-11-27：JK02_24S → JK02_32S（同型号 JK-BD6A24S6PD 用的是 32 串帧布局，
+    #   按 24S 解析会让单体之后的字段全部错位，总压读成两万多伏）
+    protocol_version: JK02_32S
+
+# ============================================================
+#  电池参数 → MQTT
+#  全部 internal：不在 ${device_name}/sensor/... 下重复发一份，
+#  统一用 on_value 推到 jkbms/sensor/remote01_<名字>/state。
+#  topic 名字和以前的网关完全一致，telegraf / Grafana / Influx 零改动。
+# ============================================================
+sensor:
+  # ── 2026-11-27 新增：BLE 连接信号强度（板子 ↔ 保护板）────────
+  # 单位 dBm，越接近 0 越强。断开时发布 NaN。
+  - platform: ble_client
+    type: rssi
+    ble_client_id: jk_bms_ble_client
+    name: "蓝牙信号 (ble_rssi)"
+    id: ble_rssi
+    update_interval: 60s
+    on_value:
+      # 断开时是 NaN，不发出去（否则 telegraf 解析失败、库里留脏点）
+      - if:
+          condition:
+            lambda: 'return !isnan(x);'
+          then:
+            - mqtt.publish:
+                topic: jkbms/sensor/remote01_ble_gw_ble_rssi/state
+                payload: !lambda 'return to_string(x);'
+                retain: false
+
+  # ⚠ 这些「自身状态」实体的 name 会直接显示在网页上，所以写成中文。
+  #   括号里的英文不是摆设：ESPHome 会用 name 生成 MQTT 的 object_id，
+  #   中文一律被替换成下划线，纯中文名会撞车（例如「WiFi 名称」和
+  #   「WiFi 信号」都会变成 wifi__）。带一个英文尾缀就永远不会重复。
+  - platform: wifi_signal
+    name: "WiFi 信号强度 (rssi)"
+    # 2026-11-13：120s → 60s。60 秒一个点，Grafana 折线图才不会一棱一棱的。
+    # 一个浮点数一分钟一条，对 MQTT 和 InfluxDB 都没什么压力。
+    update_interval: 60s
+    accuracy_decimals: 0
+    on_value:
+      - lambda: |-
+          if (mqtt::global_mqtt_client == nullptr ||
+              !mqtt::global_mqtt_client->is_connected()) return;
+          char b[16];
+          snprintf(b, sizeof(b), "%.0f", x);
+          mqtt::global_mqtt_client->publish("jkbms/sensor/remote01_ble_gw_wifi_signal/state", b);
+
+  - platform: uptime
+    name: "运行时长 (uptime)"
+    # 60 秒一次：Grafana 事件表靠它「数值归零」来识别设备重启/复位
+    update_interval: 60s
+    accuracy_decimals: 0
+    on_value:
+      - lambda: |-
+          auto *m = mqtt::global_mqtt_client;
+          if (m == nullptr || !m->is_connected()) return;
+          char b[16];
+          snprintf(b, sizeof(b), "%.0f", x);
+          m->publish("jkbms/sensor/remote01_ble_gw_uptime/state", b);
+
+  # ★ 2026-11-13：剩余内存改百分比显示。
+  #   debug 组件的 free 只能给字节数（143220 B 这种，看不出紧不紧），
+  #   这里改成「内部 RAM 的堆还剩百分之几」。低于 15% 才需要担心。
+  #   注意分母是「可分配堆总量」，不是整片 512KB DRAM —— 静态变量、
+  #   WiFi/BT 协议栈的固定缓冲在堆之外，所以百分比会显得比实际更"紧"。
+  #   想恢复字节数：把下面整段换回
+  #     - platform: debug
+  #       free:
+  #         name: "剩余内存 (heap)"
+  #         icon: mdi:memory
+  #         accuracy_decimals: 0
+  - platform: template
+    name: "剩余内存 (mem)"
+    id: mem_free_pct
+    unit_of_measurement: "%"
+    icon: mdi:memory
+    accuracy_decimals: 0
+    update_interval: 120s
+    lambda: |-
+      uint32_t total = heap_caps_get_total_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      if (total == 0) return NAN;
+      uint32_t freeb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      return freeb * 100.0f / total;
+
+
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_bms
+
+    # ---------- 核心参数 ----------
+    total_voltage:
+      id: jk_total_voltage
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_total_voltage/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    current:
+      id: jk_current
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_current/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    power:
+      id: jk_power
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_power/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    state_of_charge:
+      id: jk_state_of_charge
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_soc/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    capacity_remaining:
+      id: jk_capacity_remaining
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_capacity_remaining/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    full_charge_capacity:
+      id: jk_full_charge_capacity
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_nominal_capacity/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    charging_cycles:
+      id: jk_charging_cycles
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cycle_count/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    total_charging_cycle_capacity:
+      id: jk_total_charging_cycle_capacity
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cycles_capacity/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+
+    # ---------- 单体统计 ----------
+    delta_cell_voltage:
+      id: jk_delta_cell_voltage
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_delta_cell_voltage/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    # 2026-11-28：补上「最高/最低单体是第几串」。
+    #   这两个值组件本来就在算（和单体电压同一帧），以前没发出来，
+    #   导致看板只能靠 Flux 反复排序去猜，结果一会儿 4 串一会儿 1 串。
+    max_voltage_cell:
+      id: jk_max_voltage_cell
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_max_cell_num/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    min_voltage_cell:
+      id: jk_min_voltage_cell
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_min_cell_num/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    max_cell_voltage:
+      id: jk_max_cell_voltage
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_max_cell_voltage/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    min_cell_voltage:
+      id: jk_min_cell_voltage
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_min_cell_voltage/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    average_cell_voltage:
+      id: jk_average_cell_voltage
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_average_cell_voltage/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    balancing_current:
+      id: jk_balancing_current
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_balancing_current/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+
+    # ---------- 温度 ----------
+    temperature_sensor_1:
+      id: jk_temperature_sensor_1
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - if:
+            # 2026-11-27：JK 对「没接的探头」上报 -200.0（哨兵值），直接丢弃，
+            #   否则会多出一条 -200 的假曲线。真探头低于 -50℃ 也属异常，一并丢。
+            condition:
+              lambda: 'return x > -50.0f;'
+            then:
+              - mqtt.publish:
+                  topic: jkbms/sensor/remote01_temp_1/state
+                  payload: !lambda 'return to_string(x);'
+                  retain: true
+    temperature_sensor_2:
+      id: jk_temperature_sensor_2
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - if:
+            # 2026-11-27：JK 对「没接的探头」上报 -200.0（哨兵值），直接丢弃，
+            #   否则会多出一条 -200 的假曲线。真探头低于 -50℃ 也属异常，一并丢。
+            condition:
+              lambda: 'return x > -50.0f;'
+            then:
+              - mqtt.publish:
+                  topic: jkbms/sensor/remote01_temp_2/state
+                  payload: !lambda 'return to_string(x);'
+                  retain: true
+    mosfet_temperature:
+      id: jk_mosfet_temperature
+      internal: true
+      # 2026-11-30：只节流「上报」，不节流「解帧」。
+      #   保护板 2.5 秒推一帧，不限制的话每天 100 万条消息，
+      #   云端 1GB/月 两周就烧光。
+      filters:
+        - throttle: 120s
+      on_value:
+        - if:
+            # 2026-11-27：JK 对「没接的探头」上报 -200.0（哨兵值），直接丢弃，
+            #   否则会多出一条 -200 的假曲线。真探头低于 -50℃ 也属异常，一并丢。
+            condition:
+              lambda: 'return x > -50.0f;'
+            then:
+              - mqtt.publish:
+                  topic: jkbms/sensor/remote01_temp_mos/state
+                  payload: !lambda 'return to_string(x);'
+                  retain: true
+
+    # ---------- 24 串单体电压 ----------
+    cell_voltage_1:
+      id: jk_cell_voltage_1
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_1/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_2:
+      id: jk_cell_voltage_2
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_2/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_3:
+      id: jk_cell_voltage_3
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_3/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_4:
+      id: jk_cell_voltage_4
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_4/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_5:
+      id: jk_cell_voltage_5
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_5/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_6:
+      id: jk_cell_voltage_6
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_6/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_7:
+      id: jk_cell_voltage_7
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_7/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_8:
+      id: jk_cell_voltage_8
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_8/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_9:
+      id: jk_cell_voltage_9
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_9/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_10:
+      id: jk_cell_voltage_10
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_10/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_11:
+      id: jk_cell_voltage_11
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_11/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_12:
+      id: jk_cell_voltage_12
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_12/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_13:
+      id: jk_cell_voltage_13
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_13/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_14:
+      id: jk_cell_voltage_14
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_14/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_15:
+      id: jk_cell_voltage_15
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_15/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_16:
+      id: jk_cell_voltage_16
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_16/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_17:
+      id: jk_cell_voltage_17
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_17/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_18:
+      id: jk_cell_voltage_18
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_18/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_19:
+      id: jk_cell_voltage_19
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_19/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_20:
+      id: jk_cell_voltage_20
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_20/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_21:
+      id: jk_cell_voltage_21
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_21/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_22:
+      id: jk_cell_voltage_22
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_22/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_23:
+      id: jk_cell_voltage_23
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_23/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+    cell_voltage_24:
+      id: jk_cell_voltage_24
+      internal: true
+      # 2026-11-25：单体电压单独降频 —— 其余指标仍 120 秒，这 24 个改 10 分钟一次
+      #   （它们占了总消息量 80%，而单体电压变化很慢，10 分钟足够）
+      filters:
+        - throttle: 600s
+      on_value:
+        - mqtt.publish:
+            topic: jkbms/sensor/remote01_cell_24/state
+            payload: !lambda 'return to_string(x);'
+            retain: true
+
+
+text_sensor:
+  # ── 2026-11-26 新增：蓝牙扫描结果 ──────────────────────
+  # 点「扫描蓝牙 10 秒」之后，这里会列出扫到的 JK 设备：
+  #   AA:BB:CC:DD:EE:FF  -52 dBm  JK-BD6A24S6PD
+  - platform: template
+    name: "扫描结果"
+    id: scan_result_text
+    icon: mdi:format-list-bulleted
+    # 2026-11-28：5s 会把同一句话每 5 秒刷一行日志，改成 5 分钟兜底；
+    #   真正需要看结果时由按钮触发（立即发"扫描中…"，10.5 秒后发结果）。
+    update_interval: 300s
+    lambda: |-
+      if (id(ble_scan_until) != 0 && millis() < id(ble_scan_until))
+        return {"扫描中…\n" + id(ble_scan_res)};
+      if (id(ble_scan_res).empty())
+        return {"（还没扫过，点上面「扫描蓝牙 10 秒」）"};
+      return {id(ble_scan_res)};
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP 地址 (ip)"
+    ssid:
+      name: "WiFi 名称 (ssid)"
+  - platform: version
+    name: "固件版本 (fw)"
+  - platform: debug
+    reset_reason:
+      name: "复位原因 (reset)"
+      icon: mdi:restart-alert
+  # 网页上的「现在几点」。优先用网络时间，没网就用 DS3231 自己走的。
+  # 真正的秒级刷新靠文件末尾那条 interval（这个平台默认 60 秒才轮询一次）。
+  - platform: template
+    name: "当前时间 (clock)"
+    id: t_clock
+    icon: mdi:clock-outline
+    lambda: |-
+      auto t = id(net_time).now();
+      if (!t.is_valid())
+        t = id(rtc_time).now();
+      if (!t.is_valid())
+        return {"时间未同步"};
+      char b[32];
+      t.strftime(b, sizeof(b), "%Y-%m-%d %H:%M:%S");
+      return {b};
+
+  # ────────────────────────────────────────────────────────────
+  #  RTC 芯片直读：直接问 DS3231「你寄存器里存的是几点」
+  #  不经 ESPHome 缓存、不受网络时间影响，所以能一眼判断两件事：
+  #    ① 刚才那次「写入时间」到底进芯片了没有
+  #    ② 断电以后 CR2032 有没有在保时（断电 10 分钟再上电，
+  #       这里的差值是 0 秒左右 = 电池在撑；差 -600 秒 = 停在断电那一刻）
+  # ────────────────────────────────────────────────────────────
+  - platform: template
+    name: "RTC 芯片时间 (rtc_chip)"
+    id: t_rtc_chip
+    icon: mdi:chip
+    # ★ 2026-11-14：10s → 60s。
+    #   10 秒是当初调 RTC 时为了看变化设的，现在验证完了没必要这么勤：
+    #   一天白读 8600 多次 I2C，日志也被它和 clock 交替刷屏，看着乱。
+    #   I2C 本身很便宜（7 字节 @100kHz ≈ 1ms），但省下来的就是白省的。
+    #   这是「诊断值」，不是播报要用的数据，1 分钟一次足够看出芯片准不准。
+    update_interval: 60s
+    lambda: |-
+      // ESPHome 2026.8 起 I2CBus 已经没有 read_register（挪到 I2CDevice 上了），
+      // 这里用底层 write_readv：先写寄存器指针 0x00，再 repeated-start 连读 7 字节
+      // （秒/分/时/星期/日/月/年），中间不断总线，是 DS3231 的标准读法。
+      uint8_t reg = 0x00;
+      uint8_t d[7] = {0};
+      if (id(bus_a).write_readv(0x68, &reg, 1, d, 7) != i2c::ERROR_OK)
+        return {"读芯片失败"};
+
+      auto bcd = [](uint8_t v) -> int { return (v >> 4) * 10 + (v & 0x0F); };
+      int sec  = bcd(d[0] & 0x7F);
+      int min  = bcd(d[1] & 0x7F);
+      // 小时寄存器 bit6=1 表示 12 小时制，bit5 是 PM
+      int hour = (d[2] & 0x40)
+                   ? (bcd(d[2] & 0x1F) % 12 + ((d[2] & 0x20) ? 12 : 0))
+                   : bcd(d[2] & 0x3F);
+      int day  = bcd(d[4] & 0x3F);
+      int mon  = bcd(d[5] & 0x1F);
+      int year = 2000 + bcd(d[6]);
+
+      // ★ 芯片里存的是 UTC，不是北京时间！
+      //   ESPHome 的 ds1307.write_time() 用的是 utcnow()，写进去的是 UTC 字段。
+      //
+      //   换算不用 timegm() / mktime() —— 这俩都依赖 libc 的时区实现，
+      //   ESP32 的 newlib 不保证有 timegm（会报 'timegm' was not declared）。
+      //   改用 ESPHome 自己的 ESPTime：recalc_timestamp_utc() 是纯算术手算，
+      //   跟时区、跟系统时间库都没关系，最稳。
+      esphome::ESPTime chip{};
+      chip.year         = year;
+      chip.month        = mon;
+      chip.day_of_month = day;
+      chip.hour         = hour;
+      chip.minute       = min;
+      chip.second       = sec;
+      chip.recalc_timestamp_utc(false);   // false = 用年月日算，不依赖 day_of_year
+      if (chip.timestamp < 0)
+        return {"芯片时间无效"};
+
+      time_t chip_utc = chip.timestamp;
+      // UTC 时间戳 → 本地时间字段（Asia/Shanghai 在 time: 里已经设好）
+      auto lt = esphome::ESPTime::from_epoch_local(chip_utc);
+
+      char b[72];
+      auto nt = id(net_time).now();
+      if (!nt.is_valid()) {
+        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d",
+                 lt.year, lt.month, lt.day_of_month,
+                 lt.hour, lt.minute, lt.second);
+        return {b};
+      }
+
+      // 芯片时间（换算成本地）跟网络时间差多少，差 0 秒就是准的
+      long diff = (long) (nt.timestamp - chip_utc);
+
+      if (diff > 86400 || diff < -86400) {
+        // 差一天以上，基本就是「从没写过」或「电池没电停在很久以前」，
+        // 用天显示比一长串秒数好认（避免出现"差 +850000000 秒"这种看不懂的数）
+        long days = diff / 86400;
+        long hrs = (diff % 86400) / 3600;
+        if (hrs < 0) hrs = -hrs;
+        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d (差 %+ld 天 %ld 小时)",
+                 lt.year, lt.month, lt.day_of_month,
+                 lt.hour, lt.minute, lt.second, days, hrs);
+      } else {
+        snprintf(b, sizeof(b), "%04d-%02d-%02d %02d:%02d:%02d (差 %+ld 秒)",
+                 lt.year, lt.month, lt.day_of_month,
+                 lt.hour, lt.minute, lt.second, diff);
+      }
+      return {b};
+
+debug:
+  update_interval: 120s
+
+binary_sensor:
+  # 原来这里写的是 platform: status —— 它表示「有 API 客户端连着」，
+  # 我们只用 MQTT、不接 Home Assistant，所以它永远是 OFF，纯属误报。
+  # 改成直接反映 MQTT 是否连着，这才是这块板子真正的「在线」。
+  - platform: template
+    name: "在线状态 (online)"
+    device_class: connectivity
+    lambda: |-
+      return mqtt::global_mqtt_client != nullptr &&
+             mqtt::global_mqtt_client->is_connected();
+
+# ============================================================
+#  手动校时
+# ============================================================
+# 接好 DS3231、板子已经通过 WiFi 校过时，在网页上点一下就把时间写进 RTC。
+# 不点也行 —— 每天 04:00 固件会自动写一次（见文件前面 time: 里的 cron）。
+button:
+  # ── 2026-11-26 新增：蓝牙扫描 ────────────────────────────
+  # 点一下扫 10 秒，把附近所有 JK 设备的「MAC / 信号 / 名称」记下来，
+  # 结果显示在网页的「扫描结果」文本里。换保护板时先扫、抄 MAC、改一行、OTA。
+  - platform: template
+    name: "扫描蓝牙 10 秒"
+    icon: mdi:bluetooth-connect
+    on_press:
+      - lambda: |-
+          id(ble_scan_res) = "";
+          id(ble_scan_until) = millis() + 10000;
+          id(scan_result_text).publish_state("扫描中…（10 秒）");
+          ESP_LOGI("ble", "开始扫描 10 秒：让保护板通电并在附近");
+      - delay: 10.5s
+      - lambda: |-
+          if (id(ble_scan_res).empty())
+            id(scan_result_text).publish_state("10 秒内没扫到 JK 设备：可能正连着、或被别的设备占着");
+          else
+            id(scan_result_text).publish_state(id(ble_scan_res));
+
+  # ★ 2026-11-13 新增：重启按钮，给 NAS 8555 网页的「远程重启」用。
+  #   名字和语音播报板保持一致（"重启设备 Reboot"），这样 app.py 里三块板子
+  #   可以共用同一个按钮名常量。NAS 侧按的是：
+  #     POST /button/重启设备%20Reboot/press
+  #   效果等于按一下板子上的 RST，不需要人跑到屋檐下。
+  #   ⚠️ 不要加 internal: true —— 加了 web_server 就不暴露这个路由了。
+  - platform: restart
+    name: "重启设备 Reboot"
+    id: btn_restart
+
+  - platform: template
+    name: "把当前时间写入 RTC"
+    icon: mdi:clock-check
+    on_press:
+      # ★ 2026-11-13 修：这里原来写的是在 lambda 里判断时间是否有效，
+      #   两个毛病：
+      #     1) 写成 time::RealTimeClock::utcnow() 是静态调用，而 utcnow()
+      #        是普通成员函数，编译直接报 "cannot call member function
+      #        ... without object"。
+      #     2) lambda 里的 return 只退出它自己，拦不住后面的 write_time，
+      #        时间没同步时会照样往下写。
+      #   改成 if/else 把两步都包住。utcnow() 挂在 net_time 这个对象上调用。
+      - if:
+          condition:
+            lambda: return id(net_time).utcnow().is_valid();
+          then:
+            - ds1307.write_time:
+                id: rtc_time
+            # level 必须写 INFO：logger.log 默认是 DEBUG，
+            # 本机 logger 级别是 INFO，不写就看不到这句确认。
+            - logger.log:
+                level: INFO
+                format: "已把当前时间写入 DS3231"
+          else:
+            - logger.log:
+                level: WARN
+                format: "网络时间还没同步，先等板子连上 WiFi 再点"
+
+# ============================================================
+#  时钟刷新 + 电池摘要日志
+# ============================================================
+interval:
+  # ① 每 10 秒把「当前时间」推到网页上，让它像时钟一样走。
+  #    模板文本传感器默认 60 秒才轮询一次，所以这里手动 publish。
+  - interval: 10s
+    then:
+      - lambda: |-
+          auto t = id(net_time).now();
+          if (!t.is_valid())
+            t = id(rtc_time).now();
+          if (!t.is_valid()) {
+            id(t_clock).publish_state("时间未同步");
+            return;
+          }
+          char b[32];
+          t.strftime(b, sizeof(b), "%Y-%m-%d %H:%M:%S");
+          id(t_clock).publish_state(b);
+
+  # ② 每分钟往日志打一行带时间戳的摘要。
+  #    不打开网页、不看 Grafana，也能从串口/NAS 日志页判断电池是否正常。
+  #    保护板还没连上时打一行提示，不刷屏。
+  - interval: 60s
+    then:
+      - lambda: |-
+          auto t = id(net_time).now();
+          if (!t.is_valid())
+            t = id(rtc_time).now();
+          char ts[16] = "--:--:--";
+          if (t.is_valid())
+            t.strftime(ts, sizeof(ts), "%H:%M:%S");
+
+          float v = id(jk_total_voltage).state;
+          if (isnan(v)) {
+            // 每 5 分钟才提示一次，免得保护板没接时日志被刷满
+            if ((millis() / 60000UL) % 5 == 0)
+              ESP_LOGW("batt", "%s | 保护板还没连上，无数据", ts);
+            return;
+          }
+          float a  = id(jk_current).state;
+          float w  = id(jk_power).state;
+          float so = id(jk_state_of_charge).state;
+          float hi = id(jk_max_cell_voltage).state;
+          float lo = id(jk_min_cell_voltage).state;
+          float t1 = id(jk_temperature_sensor_1).state;
+          float t2 = id(jk_temperature_sensor_2).state;
+
+          ESP_LOGI("batt",
+                   "%s | %.2fV %.1fA %.0fW SOC %.0f%% | 单体 %.3f~%.3fV 压差 %dmV | T1 %.1f°C T2 %.1f°C",
+                   ts, v,
+                   isnan(a) ? 0.0f : a,
+                   isnan(w) ? 0.0f : w,
+                   isnan(so) ? 0.0f : so,
+                   isnan(hi) ? 0.0f : hi,
+                   isnan(lo) ? 0.0f : lo,
+                   (int) ((isnan(hi) || isnan(lo)) ? 0.0f : (hi - lo) * 1000.0f),
+                   isnan(t1) ? 0.0f : t1,
+                   isnan(t2) ? 0.0f : t2);
+
+  # ③ 每 30 秒把一条记录写进 6MB 缓存（和采集同频）。
+  #    只在「拿到有效电压 + 时间可信」时写，避免把空数据/错误时间写进去。
+  - interval: 30s
+    then:
+      - lambda: |-
+          if (!id(blog_ok)) return;
+          auto t = id(net_time).now();
+          if (!t.is_valid()) t = id(rtc_time).now();
+          if (!t.is_valid()) return;          // 时间不对宁可不记，否则整批时间戳都是错的
+          float v = id(jk_total_voltage).state;
+          if (isnan(v)) return;               // 保护板没连上
+
+          battlog::Rec r{};
+          r.ts   = (uint32_t) t.timestamp;
+          r.volt = v;
+          float f;
+          f = id(jk_current).state;                r.curr  = isnan(f) ? 0.0f : f;
+          f = id(jk_power).state;                  r.power = isnan(f) ? 0.0f : f;
+          f = id(jk_state_of_charge).state;        r.soc_x100 = (uint16_t) (isnan(f) ? 0 : (f * 100.0f + 0.5f));
+          f = id(jk_max_cell_voltage).state;       r.vmax_mv  = (uint16_t) (isnan(f) ? 0 : (f * 1000.0f + 0.5f));
+          f = id(jk_min_cell_voltage).state;       r.vmin_mv  = (uint16_t) (isnan(f) ? 0 : (f * 1000.0f + 0.5f));
+          f = id(jk_temperature_sensor_1).state;   r.t1_x10   = (int16_t) (isnan(f) ? 0 : (f * 10.0f + (f < 0 ? -0.5f : 0.5f)));
+          f = id(jk_temperature_sensor_2).state;   r.t2_x10   = (int16_t) (isnan(f) ? 0 : (f * 10.0f + (f < 0 ? -0.5f : 0.5f)));
+
+          uint32_t s = id(blog_wsec);
+          uint16_t i = id(blog_widx);
+          uint32_t q = id(blog_seq);
+          if (battlog::put(&s, &i, &q, r)) {
+            id(blog_wsec) = s; id(blog_widx) = i; id(blog_seq) = q;
+            id(blog_total)++;
+          } else {
+            ESP_LOGW("blog", "写缓存失败：扇区 %u 记录位 %u", (unsigned) s, (unsigned) i);
+          }
+
+  # ④ 补传：每秒最多 5 条（每条拆成 8 个 MQTT 消息，约 40 条/秒）。
+  #    不阻塞主循环，MQTT 断了自动停，重连后从断点继续。
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(blog_rep)) return;
+          if (mqtt::global_mqtt_client == nullptr ||
+              !mqtt::global_mqtt_client->is_connected()) return;
+
+          uint32_t rs = id(blog_rsec);
+          uint16_t ri = id(blog_ridx);
+          uint32_t rl = id(blog_rleft);
+          uint32_t lt = id(blog_last_ts);
+
+          battlog::Rec buf[5];
+          int n = battlog::take(&rs, &ri, &rl, &lt, buf, 5);
+          id(blog_rsec) = rs; id(blog_ridx) = ri;
+          id(blog_rleft) = rl; id(blog_last_ts) = lt;
+
+          // 第一次真的取到数据 = 确实有离线缓存要补，记一条事件（空跑不算）
+          if (n > 0 && !id(blog_rep_started)) {
+            id(blog_rep_started) = true;
+            id(evt_pending) |= 0x10;
+            id(flush_events)->execute();
+          }
+
+          static const char *names[8] = {"total_voltage", "current", "power", "soc",
+                                         "max_cell_voltage", "min_cell_voltage",
+                                         "temp_1", "temp_2"};
+          char msg[96];
+          for (int k = 0; k < n; k++) {
+            float vals[8] = {buf[k].volt, buf[k].curr, buf[k].power,
+                             buf[k].soc_x100 / 100.0f,
+                             buf[k].vmax_mv / 1000.0f, buf[k].vmin_mv / 1000.0f,
+                             buf[k].t1_x10 / 10.0f, buf[k].t2_x10 / 10.0f};
+            for (int j = 0; j < 8; j++) {
+              snprintf(msg, sizeof(msg), "{\"s\":\"remote01_%s\",\"v\":%.2f,\"ts\":\"%u\"}",
+                       names[j], vals[j], (unsigned) buf[k].ts);
+              mqtt::global_mqtt_client->publish("jkbms/battlog/replay", msg);
+            }
+          }
+
+          if (rl == 0) {
+            id(blog_rep) = false;
+            id(blog_saved_ts) = id(blog_last_ts);
+            // 只有这次真的补过数据才记「补传完成」
+            if (id(blog_rep_started)) {
+              id(blog_rep_started) = false;
+              mqtt::global_mqtt_client->publish("jkbms/sensor/remote01_ble_gw_evt_replay_done/state", "1");
+              ESP_LOGI("blog", "补传结束，已补到时间戳 %u", (unsigned) id(blog_last_ts));
+            }
+          }

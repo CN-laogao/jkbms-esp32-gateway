@@ -1,0 +1,2901 @@
+{
+ "__inputs": [],
+ "dashboard": {
+  "annotations": {
+   "list": []
+  },
+  "description": "远端站点数据（bucket jkbms_remote）。指标名约定 remote01_<指标>。",
+  "editable": true,
+  "links": [],
+  "panels": [
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 2,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "volt"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 5,
+     "w": 6,
+     "x": 0,
+     "y": 0
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_total_voltage\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "总电压",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 2,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "amp"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 5,
+     "w": 6,
+     "x": 6,
+     "y": 0
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_current\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "电流（+充电 / -放电）",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "percent"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 5,
+     "w": 6,
+     "x": 12,
+     "y": 0
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_soc\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "SOC",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "volt"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 5,
+     "w": 6,
+     "x": 18,
+     "y": 0
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_delta_cell_voltage\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "单体压差",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 1,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "celsius"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 0,
+     "y": 5
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_temp_2\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "电池温度（探头）",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 1,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "celsius"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 8,
+     "y": 5
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_temp_mos\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "功率温度（MOS）",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "watt"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 16,
+     "y": 5
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_power\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "电池功率（+充电 / -放电）",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "custom": {
+       "fillOpacity": 0,
+       "lineWidth": 1,
+       "pointSize": 6,
+       "showPoints": "auto",
+       "spanNulls": false
+      }
+     },
+     "overrides": [
+      {
+       "matcher": {
+        "id": "byFrameRefID",
+        "options": "A"
+       },
+       "properties": [
+        {
+         "id": "displayName",
+         "value": "总电压 (V)"
+        },
+        {
+         "id": "unit",
+         "value": "volt"
+        },
+        {
+         "id": "decimals",
+         "value": 2
+        }
+       ]
+      },
+      {
+       "matcher": {
+        "id": "byFrameRefID",
+        "options": "B"
+       },
+       "properties": [
+        {
+         "id": "displayName",
+         "value": "电流 (A)"
+        },
+        {
+         "id": "unit",
+         "value": "amp"
+        },
+        {
+         "id": "decimals",
+         "value": 2
+        },
+        {
+         "id": "custom.axisPlacement",
+         "value": "right"
+        }
+       ]
+      }
+     ]
+    },
+    "gridPos": {
+     "h": 8,
+     "w": 24,
+     "x": 0,
+     "y": 13
+    },
+    "options": {
+     "legend": {
+      "displayMode": "list",
+      "placement": "bottom",
+      "showLegend": true
+     },
+     "tooltip": {
+      "mode": "multi",
+      "sort": "none"
+     }
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r.sensor == \"remote01_total_voltage\")\n  |> drop(columns: [\"topic\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)",
+      "refId": "A"
+     },
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r.sensor == \"remote01_current\")\n  |> drop(columns: [\"topic\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)",
+      "refId": "B"
+     }
+    ],
+    "title": "历史 · 电压 / 电流",
+    "type": "timeseries"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "custom": {
+       "fillOpacity": 0,
+       "lineWidth": 1,
+       "pointSize": 6,
+       "showPoints": "auto",
+       "spanNulls": false
+      }
+     },
+     "overrides": [
+      {
+       "matcher": {
+        "id": "byFrameRefID",
+        "options": "A"
+       },
+       "properties": [
+        {
+         "id": "displayName",
+         "value": "SOC (%)"
+        },
+        {
+         "id": "unit",
+         "value": "percent"
+        },
+        {
+         "id": "decimals",
+         "value": 0
+        }
+       ]
+      },
+      {
+       "matcher": {
+        "id": "byFrameRefID",
+        "options": "B"
+       },
+       "properties": [
+        {
+         "id": "displayName",
+         "value": "剩余容量 (Ah)"
+        },
+        {
+         "id": "unit",
+         "value": "suffix:Ah"
+        },
+        {
+         "id": "decimals",
+         "value": 1
+        },
+        {
+         "id": "custom.axisPlacement",
+         "value": "right"
+        }
+       ]
+      }
+     ]
+    },
+    "gridPos": {
+     "h": 8,
+     "w": 24,
+     "x": 0,
+     "y": 21
+    },
+    "options": {
+     "legend": {
+      "displayMode": "list",
+      "placement": "bottom",
+      "showLegend": true
+     },
+     "tooltip": {
+      "mode": "multi",
+      "sort": "none"
+     }
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r.sensor == \"remote01_soc\")\n  |> drop(columns: [\"topic\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)",
+      "refId": "A"
+     },
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r.sensor == \"remote01_capacity_remaining\")\n  |> drop(columns: [\"topic\"])\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)",
+      "refId": "B"
+     }
+    ],
+    "title": "历史 · SOC / 剩余容量",
+    "type": "timeseries"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [
+       {
+        "options": {
+         "0": {
+          "index": 0,
+          "text": "未均衡"
+         },
+         "1": {
+          "index": 1,
+          "text": "均衡中"
+         }
+        },
+        "type": "value"
+       }
+      ],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "none"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 6,
+     "x": 0,
+     "y": 9
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_balancing_current\")\n  |> drop(columns: [\"topic\"])\n  |> map(fn: (r) => ({ r with _value: if r._value > 0.05 then 1.0 else 0.0 }))\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "均衡状态",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "suffix:A"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 6,
+     "x": 6,
+     "y": 9
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -10m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_balancing_current\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "均衡电流",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "description": "充完电之后也能看到当时充了多大电流",
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 2,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "amp"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 6,
+     "x": 12,
+     "y": 9
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_current\")\n  |> drop(columns: [\"topic\"])\n  |> max()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "近 24h 峰值电流",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "description": "充完电之后也能看到当时充了多大功率",
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "watt"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 6,
+     "x": 18,
+     "y": 9
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -24h)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_power\")\n  |> drop(columns: [\"topic\"])\n  |> max()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "近 24h 峰值功率",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "dBm"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 0,
+     "y": 29
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -3m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_ble_gw_ble_rssi\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "蓝牙信号 (dBm)",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        }
+       ]
+      },
+      "unit": "dBm"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 8,
+     "y": 29
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -3m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_ble_gw_wifi_signal\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "WiFi 信号 (dBm)",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "description": "最新一条数据距今多少秒。120 秒以内正常；超过 10 分钟说明板子没在上报",
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 0,
+      "mappings": [],
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "green",
+         "value": null
+        },
+        {
+         "color": "yellow",
+         "value": 300
+        },
+        {
+         "color": "red",
+         "value": 900
+        }
+       ]
+      },
+      "unit": "s"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 4,
+     "w": 8,
+     "x": 16,
+     "y": 29
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "noValue": "—",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {},
+     "textMode": "auto",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -30m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r.sensor == \"remote01_total_voltage\")\n  |> map(fn: (r) => ({ r with _value: float(v: uint(v: now()) - uint(v: r._time)) / 1000000000.0 }))\n  |> keep(columns: [\"_value\"])\n  |> min()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "数据延迟",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 0,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_1\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "01",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 2,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_2\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "02",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 4,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_3\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "03",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 6,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_4\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "04",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 8,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_5\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "05",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 10,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_6\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "06",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 12,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_7\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "07",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 14,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_8\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "08",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 16,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_9\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "09",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 18,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_10\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "10",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 20,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_11\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "11",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 22,
+     "y": 33
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_12\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "12",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 0,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_13\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "13",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 2,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_14\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "14",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 4,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_15\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "15",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 6,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_16\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "16",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 8,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_17\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "17",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 10,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_18\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "18",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 12,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_19\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "19",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 14,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_20\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "20",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 16,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_21\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "21",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 18,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_22\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "22",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 20,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_23\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "23",
+    "type": "stat"
+   },
+   {
+    "datasource": {
+     "type": "influxdb",
+     "uid": "ag2li3rn27qioe"
+    },
+    "fieldConfig": {
+     "defaults": {
+      "color": {
+       "mode": "thresholds"
+      },
+      "decimals": 3,
+      "mappings": [],
+      "noValue": "--",
+      "thresholds": {
+       "mode": "absolute",
+       "steps": [
+        {
+         "color": "red",
+         "value": null
+        },
+        {
+         "color": "blue",
+         "value": 3
+        },
+        {
+         "color": "green",
+         "value": 3.15
+        },
+        {
+         "color": "orange",
+         "value": 3.45
+        },
+        {
+         "color": "red",
+         "value": 3.55
+        }
+       ]
+      },
+      "unit": "suffix:V"
+     },
+     "overrides": []
+    },
+    "gridPos": {
+     "h": 2,
+     "w": 2,
+     "x": 22,
+     "y": 35
+    },
+    "options": {
+     "colorMode": "value",
+     "graphMode": "none",
+     "justifyMode": "center",
+     "orientation": "auto",
+     "reduceOptions": {
+      "calcs": [
+       "lastNotNull"
+      ],
+      "fields": "",
+      "values": false
+     },
+     "showPercentChange": false,
+     "text": {
+      "titleSize": 11,
+      "valueSize": 16
+     },
+     "textMode": "value",
+     "wideLayout": true
+    },
+    "targets": [
+     {
+      "query": "from(bucket: \"jkbms_remote\")\n  |> range(start: -20m)\n  |> filter(fn: (r) => r._measurement == \"jkbms\" and r._field == \"value\")\n  |> filter(fn: (r) => r.sensor == \"remote01_cell_24\")\n  |> drop(columns: [\"topic\"])\n  |> last()\n",
+      "refId": "A"
+     }
+    ],
+    "title": "24",
+    "type": "stat"
+   }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": [
+   "jkbms",
+   "remote"
+  ],
+  "templating": {
+   "list": []
+  },
+  "time": {
+   "from": "now-1h",
+   "to": "now"
+  },
+  "timezone": "browser",
+  "title": "远端 01 · 电池总览",
+  "uid": "jkbms-remote",
+  "__inputs": [],
+  "__requires": []
+ },
+ "overwrite": true
+}
