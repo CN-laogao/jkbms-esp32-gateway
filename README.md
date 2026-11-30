@@ -40,6 +40,28 @@
 远端网关 ──TLS 8883──▶ EMQX Cloud ──bridge──▶ 本地 mosquitto ──▶ InfluxDB(jkbms_remote) ──▶ Grafana
 ```
 
+云端只做中转，不存数据：一块板子一个月流量约 50 MB，远低于免费额度。
+
+<img src="docs/img/emqx-console.png" width="620" alt="EMQX Serverless 控制台">
+
+---
+
+## 效果
+
+看板实时状态（单位、阈值、颜色都按磷酸铁锂的特性调过）：
+
+| 看板总览 | 历史曲线 |
+|---|---|
+| ![看板总览](docs/img/dashboard-stats.png) | ![历史曲线](docs/img/dashboard-charts.png) |
+
+![单体与链路](docs/img/dashboard-cells.png)
+
+> 24 个单体方格 10 分钟刷一次（固件节流决定）；右下角的「数据延迟」是判断链路断没断的硬指标。
+
+官方 APP 能看实时值，但没有历史曲线、出不了手机、更不能远程：
+
+<img src="docs/img/jk-app.jpg" width="300" alt="极空官方 APP">
+
 ---
 
 ## 硬件清单
@@ -56,6 +78,18 @@
 
 > ⚠️ **1U 版本一定要接天线**。天线没扣紧的典型症状：WiFi 在 -50 / -85 之间乱跳，  
 > BLE 和 MQTT 每 30 秒同时掉线（见文末"已知问题"）。
+
+### 实物
+
+自制的 24S3P 45Ah 磷酸铁锂电池组，采集板挂在同一个箱子里：
+
+| 电池包内部 | 点焊 + 镍片 |
+|---|---|
+| ![电池包内部](docs/img/pack-inside.jpg) | ![点焊](docs/img/spot-weld.jpg) |
+| **电芯内阻抽检（RC3563）** | **保护板自带显示屏** |
+| ![内阻测试](docs/img/ir-tester.jpg) | ![JK 显示屏](docs/img/jk-display.jpg) |
+
+> 组包前逐颗测内阻（这批 3.1 mΩ 左右），压差和自放电才压得住。
 
 ---
 
@@ -240,6 +274,7 @@ docs/
   BOM.md                   器件选型说明
   wiring-power.svg         供电接线
   wiring-ds3231.svg        时钟接线
+  img/                     看板截图与实物照片（9 张）
 nas/
   docker-compose.yml       MQTT + InfluxDB + telegraf + Grafana
   telegraf.conf            实时 + 补传两路输入，按前缀分流
