@@ -59,7 +59,9 @@ substitutions:
   mqtt_user: !secret mqtt_user
   mqtt_pass: !secret mqtt_password
   # 采样间隔：120 秒（家里那块 30 秒；远端走云端按流量计费，放到 2 分钟一次）
-  sample_interval: "120s"
+  # 2026-12-01：120s → 10s。保护板「客户端 30 秒不发请求就踢线」（实测），
+  #   10 秒问一次它就不断了。**上报频率不受影响**：传感器各自 filters: throttle 120s。
+  sample_interval: "10s"
 
   # ★ 2026-11-14 21:55：RTC 自动校准的容差（秒），60 → 5。
   #   NTP 校时成功后读一次芯片，偏差超过这个值才写回去。
