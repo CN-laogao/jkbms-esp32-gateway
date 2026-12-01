@@ -407,10 +407,17 @@ mqtt:
         id(blog_ridx) = 0;
         id(blog_rleft) = battlog::sectors();
         id(blog_rep) = true;
+        id(mqtt_up_ms) = millis();
         ESP_LOGI("blog", "MQTT 已连上，开始检查缓存（已补传到 %u）",
                  (unsigned) id(blog_last_ts));
     # 连上 broker 后，把开机 / 校时这类「还没发出去」的事件补一遍
     - script.execute: flush_events
+  on_disconnect:
+    # 2026-12-01：断线立刻停补传。原来靠 lambda 里 is_connected() 判断，
+    #   但一轮 40 条消息发到一半断线，剩下的照样丢，指针还往前走了。
+    - lambda: |-
+        id(blog_rep) = false;
+        id(mqtt_up_ms) = 0;
 
 api:
   # 默认 15 分钟没人连就重启 —— 纯采集节点会被这条坑死
@@ -495,6 +502,13 @@ globals:
     restore_value: no
     initial_value: "0"
   # 补传进度
+  # 2026-12-01：MQTT 连上的时刻（millis）。补传要等连接稳定几秒再开始，
+  #   否则刚连上就狂发，赶上 30 秒断线，这一批全丢。
+  - id: mqtt_up_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
   - id: blog_rep          # 正在补传
     type: bool
     restore_value: no
@@ -1502,9 +1516,14 @@ interval:
                    isnan(t1) ? 0.0f : t1,
                    isnan(t2) ? 0.0f : t2);
 
-  # ③ 每 30 秒把一条记录写进 6MB 缓存（和采集同频）。
+  # ③ 每 120 秒把一条记录写进 6MB 缓存。
   #    只在「拿到有效电压 + 时间可信」时写，避免把空数据/错误时间写进去。
-  - interval: 30s
+  #    2026-12-01：30s → 120s。缓存分辨率原来是在线的 4 倍，补传时按原时间戳
+  #    重放就成了"30 秒一个点"，比在线还费流量。改成 120s 后：
+  #      · 离线分辨率 = 在线分辨率（都是一条数据/2 分钟）
+  #      · 补传流量 = 在线流量，不再翻倍
+  #      · 6MB 能存的时长 ×4（约 67 天 → 270 天）
+  - interval: 120s
     then:
       - lambda: |-
           if (!id(blog_ok)) return;
@@ -1544,6 +1563,8 @@ interval:
           if (!id(blog_rep)) return;
           if (mqtt::global_mqtt_client == nullptr ||
               !mqtt::global_mqtt_client->is_connected()) return;
+          // 2026-12-01：连上不到 5 秒先别发，避开"刚连上就又断"的窗口
+          if (id(mqtt_up_ms) == 0 || millis() - id(mqtt_up_ms) < 5000) return;
 
           uint32_t rs = id(blog_rsec);
           uint16_t ri = id(blog_ridx);
@@ -1551,7 +1572,9 @@ interval:
           uint32_t lt = id(blog_last_ts);
 
           battlog::Rec buf[5];
-          int n = battlog::take(&rs, &ri, &rl, &lt, buf, 5);
+          // 2026-12-01：5 → 2。一轮 40 条消息太大，断线时整批丢；
+          //   2 条 = 16 条消息，配合 QoS 1 更容易全部确认。
+          int n = battlog::take(&rs, &ri, &rl, &lt, buf, 2);
           id(blog_rsec) = rs; id(blog_ridx) = ri;
           id(blog_rleft) = rl; id(blog_last_ts) = lt;
 
@@ -1574,7 +1597,9 @@ interval:
             for (int j = 0; j < 8; j++) {
               snprintf(msg, sizeof(msg), "{\"s\":\"remote01_%s\",\"v\":%.2f,\"ts\":\"%u\"}",
                        names[j], vals[j], (unsigned) buf[k].ts);
-              mqtt::global_mqtt_client->publish("jkbms/battlog/replay", msg);
+              // QoS 1：broker 要回 PUBACK，连不上时消息留在 outbox 里重发，
+              //   不会像 QoS 0 那样"发出即认为成功"。
+              mqtt::global_mqtt_client->publish("jkbms/battlog/replay", msg, 1);
             }
           }
 
