@@ -59,8 +59,9 @@ substitutions:
   mqtt_user: !secret mqtt_user
   mqtt_pass: !secret mqtt_password
   # 采样间隔：120 秒（家里那块 30 秒；远端走云端按流量计费，放到 2 分钟一次）
-  # 2026-12-01：120s → 10s。保护板「客户端 30 秒不发请求就踢线」（实测），
-  #   10 秒问一次它就不断了。**上报频率不受影响**：传感器各自 filters: throttle 120s。
+  # 2026-12-01：120s → 10s。**上报频率不变**（传感器各自 filters: throttle 120s），
+  #   变的只是「主动向保护板发一次状态请求」的间隔。
+  #   目的：验证保护板是不是「客户端 30 秒不说话就踢线」——现在它确实每 30 秒断一次。
   sample_interval: "10s"
 
   # ★ 2026-11-14 21:55：RTC 自动校准的容差（秒），60 → 5。
@@ -177,7 +178,9 @@ logger:
   logs:
     # 2026-11-28：jk_bms_ble 每帧都打 "Cell info frame" / "Emergency switch"，
     #   2.5 秒两条，几天就把日志刷满。压到 WARN，CRC 失败这类问题仍然可见。
-    jk_bms_ble: WARN
+    # 2026-12-01：WARN → ERROR。保护板 2.5 秒推一帧，空口偶发一帧 CRC 失败（约 4%），
+    #   下一帧就补上了，不影响数据。日志里每分钟一条太吵，压到 ERROR 只留真错误。
+    jk_bms_ble: ERROR
     # 2026-11-30：传感器的「状态回显」每分钟刷十几行（时钟 10 秒一次、
     #   各信号 60 秒一次），把真正有用的日志淹了。压到 WARN 后不打印，
     #   网页和 MQTT 照常更新。想恢复就把这两行删掉。
@@ -309,11 +312,11 @@ wifi:
   #           password: ${wifi_password}
   #           hidden: true
   #           manual_ip:
-  #             static_ip: 192.168.1.120
+  #             static_ip: 192.168.1.20
   #             gateway: 192.168.1.1
   #             subnet: 255.255.255.0
   #             dns1: 192.168.1.1
-  #   你现在路由器里已经按 MAC 绑到 192.168.1.120，保持 DHCP 最省事，
+  #   你现在路由器里已经按 MAC 绑到 192.168.1.20，保持 DHCP 最省事，
   #   写死以后搬到别的网段会连不上，只能插 USB 重刷。
   # ── WiFi 事件上报 ──
   # 只记「连上」，不记「断开」。
@@ -355,7 +358,7 @@ mqtt:
   password: ${mqtt_pass}
   # CA 证书（信任锚）：EMQX 控制台官方下载的那一张
   #   DigiCert Global Root G2，自签根证书，有效期到 2038-01-15。
-  #   来源：broker 控制台下载的 CA 证书
+  #   来源：example-broker-ca.crt（2026-11-26 从控制台下载）
   certificate_authority: |
     -----BEGIN CERTIFICATE-----
     MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
@@ -431,13 +434,15 @@ web_server:
 # ── 蓝牙：JK-BMS 协议 ───────────────────────────────────────
 # 版本固定 3.0.0，不用 @main —— 作者一改字段名，重新编译就会报找不到 sensor
 external_components:
-  # JK BMS 协议解析组件（第三方：github.com/syssi/esphome-jk-bms）
-  #   若编译机连不上 github.com，可改用本地副本：
-  #     - source: { type: local, path: components/jk_bms_ble }
-  #       components: [jk_bms_ble]
-  - source: github://syssi/esphome-jk-bms@main
+  # ★ 2026-11-13 改成读本地目录，不再联网拿 GitHub。
+  #   原因：这块板子在外地，编译时连 github.com 443 直接超时
+  #   （Failed to connect to github.com port 443 after 21905 ms，重试 3 次后失败），
+  #   表现就是「正在编译」界面一直转圈不动。
+  #   jk_bms_local/jk_bms_ble/ 里放的就是 3.0.0 的同一份代码，走本地完全等价。
+  - source:
+      type: local
+      path: jk_bms_local
     components: [jk_bms_ble]
-    refresh: 0s
 
 esp32_ble_tracker:
   scan_parameters:
@@ -446,42 +451,7 @@ esp32_ble_tracker:
     #   那只能是扫描把射频时间抢走了。压到 2.7% 给连接让路。
     interval: 1100ms
     window: 30ms
-  # 找不到 MAC 时看这一行：只打印名字里带 JK 的设备
-  on_ble_advertise:
-    - lambda: |-
-        // ★ 2026-11-14：ESPHome 2026.10 起 get_name() 返回 StringRef（零拷贝视图），
-        //   不再是 std::string&。原来写成 `const std::string &n = x.get_name();`
-        //   编译能过（StringRef 有 operator std::string），但每收到一个广播包
-        //   就要构造一次临时 std::string —— 每天上万个包，几个月跑下来就是一堆堆碎片。
-        //   改成先用视图过滤，只有真匹配时才拼一次字符串。
-        auto n = x.get_name();
-        if (n.find("JK") != std::string::npos || n.find("jk") != std::string::npos) {
-          // address_str() 在 2026.8 起标了 deprecated（2027.2 移除），
-          // 编译时会刷一条 -Wdeprecated-declarations 警告，改用写缓冲的新接口。
-          char mac[24];
-          std::string nm = n.str();
-          ESP_LOGI("ble", "发现 JK 设备 %s  名称=%s", x.address_str_to(mac), nm.c_str());
-          // 2026-11-26：如果正处在「扫描 10 秒」窗口里，把结果攒起来给网页看
-          if (id(ble_scan_until) != 0 && millis() < id(ble_scan_until)) {
-            char line[110];
-            snprintf(line, sizeof(line), "%s  %d dBm  %s\n", mac, x.get_rssi(), nm.c_str());
-            if (id(ble_scan_res).size() < 900) id(ble_scan_res) += line;
-          }
-        }
-
 globals:
-  # ── 蓝牙扫描（2026-11-26 新增）──────────────────────────
-  # 点一下「扫描蓝牙 10 秒」，这段时间内把所有 JK 设备的 MAC / RSSI / 名称
-  # 收进 ble_scan_res，网页上的「扫描结果」就能直接看到，不用连串口。
-  - id: ble_scan_until
-    type: uint32_t
-    restore_value: no
-    initial_value: "0"
-  - id: ble_scan_res
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-
   # 是否成功连上过保护板。用来区分「MAC 填错，从没连上」和「连上后掉了」
   - id: ble_was_up
     type: bool
@@ -1300,23 +1270,6 @@ sensor:
 
 
 text_sensor:
-  # ── 2026-11-26 新增：蓝牙扫描结果 ──────────────────────
-  # 点「扫描蓝牙 10 秒」之后，这里会列出扫到的 JK 设备：
-  #   AA:BB:CC:DD:EE:FF  -52 dBm  JK-BD6A24S6PD
-  - platform: template
-    name: "扫描结果"
-    id: scan_result_text
-    icon: mdi:format-list-bulleted
-    # 2026-11-28：5s 会把同一句话每 5 秒刷一行日志，改成 5 分钟兜底；
-    #   真正需要看结果时由按钮触发（立即发"扫描中…"，10.5 秒后发结果）。
-    update_interval: 300s
-    lambda: |-
-      if (id(ble_scan_until) != 0 && millis() < id(ble_scan_until))
-        return {"扫描中…\n" + id(ble_scan_res)};
-      if (id(ble_scan_res).empty())
-        return {"（还没扫过，点上面「扫描蓝牙 10 秒」）"};
-      return {id(ble_scan_res)};
-
   - platform: wifi_info
     ip_address:
       name: "IP 地址 (ip)"
@@ -1451,25 +1404,6 @@ binary_sensor:
 # 接好 DS3231、板子已经通过 WiFi 校过时，在网页上点一下就把时间写进 RTC。
 # 不点也行 —— 每天 04:00 固件会自动写一次（见文件前面 time: 里的 cron）。
 button:
-  # ── 2026-11-26 新增：蓝牙扫描 ────────────────────────────
-  # 点一下扫 10 秒，把附近所有 JK 设备的「MAC / 信号 / 名称」记下来，
-  # 结果显示在网页的「扫描结果」文本里。换保护板时先扫、抄 MAC、改一行、OTA。
-  - platform: template
-    name: "扫描蓝牙 10 秒"
-    icon: mdi:bluetooth-connect
-    on_press:
-      - lambda: |-
-          id(ble_scan_res) = "";
-          id(ble_scan_until) = millis() + 10000;
-          id(scan_result_text).publish_state("扫描中…（10 秒）");
-          ESP_LOGI("ble", "开始扫描 10 秒：让保护板通电并在附近");
-      - delay: 10.5s
-      - lambda: |-
-          if (id(ble_scan_res).empty())
-            id(scan_result_text).publish_state("10 秒内没扫到 JK 设备：可能正连着、或被别的设备占着");
-          else
-            id(scan_result_text).publish_state(id(ble_scan_res));
-
   # ★ 2026-11-13 新增：重启按钮，给 NAS 8555 网页的「远程重启」用。
   #   名字和语音播报板保持一致（"重启设备 Reboot"），这样 app.py 里三块板子
   #   可以共用同一个按钮名常量。NAS 侧按的是：
