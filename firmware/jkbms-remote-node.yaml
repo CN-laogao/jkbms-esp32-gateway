@@ -304,7 +304,12 @@ wifi:
       hidden: true
   # 必须关省电：BLE 和 WiFi 共存时，light sleep 会把 MQTT 心跳拖到超时
   power_save_mode: none
-  reboot_timeout: 10min
+  # 2026-12-02：10min → 0s（永不因断网重启）。
+  #   实测：21:10 关掉 WiFi，21:20 板子自己重启了（复位原因 power-on event），
+  #   重启后要重新初始化缓存、重连 BLE，21:20~21:30 直接空了一格。
+  #   这块板子靠电池供电、出门就没 WiFi，重启只会把「断网」变成「断网 + 重启」，
+  #   空洞更大。断网时它应该安静地写缓存，而不是重启。
+  reboot_timeout: 0s
   # ── 想让 IP 写死在固件里就在上面 networks 那一项里加，缩进跟 hidden 对齐 ──
   #   （不是顶层的 2 个空格，是 8 个空格）：
   #       networks:
@@ -358,7 +363,7 @@ mqtt:
   password: ${mqtt_pass}
   # CA 证书（信任锚）：EMQX 控制台官方下载的那一张
   #   DigiCert Global Root G2，自签根证书，有效期到 2038-01-15。
-  #   来源：example-broker-ca.crt（2026-11-26 从控制台下载）
+  #   来源：emqxsl-ca.crt（2026-11-26 从控制台下载）
   certificate_authority: |
     -----BEGIN CERTIFICATE-----
     MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
@@ -410,6 +415,12 @@ mqtt:
         id(mqtt_up_ms) = millis();
         ESP_LOGI("blog", "MQTT 已连上，开始检查缓存（已补传到 %u）",
                  (unsigned) id(blog_last_ts));
+        // 2026-12-02 诊断：把写指针和已保存的确认点打出来。
+        //   wsec/widx/seq 说明缓存写到哪了；saved_ts 是上次补传完成的位置。
+        //   两者对不上，就能判断是"没写进去"还是"写了没发"。
+        ESP_LOGI("blog", "缓存状态：wsec=%u widx=%u seq=%u saved_ts=%u",
+                 (unsigned) id(blog_wsec), (unsigned) id(blog_widx),
+                 (unsigned) id(blog_seq), (unsigned) id(blog_saved_ts));
     # 连上 broker 后，把开机 / 校时这类「还没发出去」的事件补一遍
     - script.execute: flush_events
   on_disconnect:
@@ -1544,6 +1555,8 @@ interval:
           f = id(jk_min_cell_voltage).state;       r.vmin_mv  = (uint16_t) (isnan(f) ? 0 : (f * 1000.0f + 0.5f));
           f = id(jk_temperature_sensor_1).state;   r.t1_x10   = (int16_t) (isnan(f) ? 0 : (f * 10.0f + (f < 0 ? -0.5f : 0.5f)));
           f = id(jk_temperature_sensor_2).state;   r.t2_x10   = (int16_t) (isnan(f) ? 0 : (f * 10.0f + (f < 0 ? -0.5f : 0.5f)));
+          // 2026-12-02：剩余容量（Ah×100）。之前没存，补传时这条曲线是空的。
+          f = id(jk_capacity_remaining).state;      r.cap_x100 = (uint16_t) (isnan(f) ? 0 : (f * 100.0f + 0.5f));
 
           uint32_t s = id(blog_wsec);
           uint16_t i = id(blog_widx);
@@ -1575,33 +1588,56 @@ interval:
           // 2026-12-01：5 → 2。一轮 40 条消息太大，断线时整批丢；
           //   2 条 = 16 条消息，配合 QoS 1 更容易全部确认。
           int n = battlog::take(&rs, &ri, &rl, &lt, buf, 2);
-          id(blog_rsec) = rs; id(blog_ridx) = ri;
-          id(blog_rleft) = rl; id(blog_last_ts) = lt;
+          // 2026-12-02：**先不提交指针**。take() 会在读到时就把 lt 往前推，
+          //   如果这批消息没发出去（MQTT 正好断在半路），指针却已经越过了它们，
+          //   这些记录就永远补不回来了 —— 这就是 12-01~12-02 反复丢数据的真因。
+          //   改成：发完、且全部 publish 成功，才把指针写回全局。
 
           // 第一次真的取到数据 = 确实有离线缓存要补，记一条事件（空跑不算）
           if (n > 0 && !id(blog_rep_started)) {
             id(blog_rep_started) = true;
             id(evt_pending) |= 0x10;
             id(flush_events)->execute();
+            // 2026-12-02 诊断：第一次真取到数据时，把这一批的时间范围打出来
+            ESP_LOGI("blog", "首批补传 %d 条，ts %u ~ %u",
+                     n, (unsigned) buf[0].ts, (unsigned) buf[n - 1].ts);
           }
 
-          static const char *names[8] = {"total_voltage", "current", "power", "soc",
+          static const char *names[9] = {"total_voltage", "current", "power", "soc",
                                          "max_cell_voltage", "min_cell_voltage",
-                                         "temp_1", "temp_2"};
+                                         "temp_1", "temp_2", "capacity_remaining"};
           char msg[96];
+          bool ok_all = true;
           for (int k = 0; k < n; k++) {
-            float vals[8] = {buf[k].volt, buf[k].curr, buf[k].power,
+            float vals[9] = {buf[k].volt, buf[k].curr, buf[k].power,
                              buf[k].soc_x100 / 100.0f,
                              buf[k].vmax_mv / 1000.0f, buf[k].vmin_mv / 1000.0f,
-                             buf[k].t1_x10 / 10.0f, buf[k].t2_x10 / 10.0f};
-            for (int j = 0; j < 8; j++) {
+                             buf[k].t1_x10 / 10.0f, buf[k].t2_x10 / 10.0f,
+                             buf[k].cap_x100 / 100.0f};
+            for (int j = 0; j < 9; j++) {
+              // 老记录（升级前写的）没有容量，值是 0，直接跳过，别把 0 Ah 画进曲线
+              if (j == 8 && buf[k].cap_x100 == 0) continue;
               snprintf(msg, sizeof(msg), "{\"s\":\"remote01_%s\",\"v\":%.2f,\"ts\":\"%u\"}",
                        names[j], vals[j], (unsigned) buf[k].ts);
-              // QoS 1：broker 要回 PUBACK，连不上时消息留在 outbox 里重发，
-              //   不会像 QoS 0 那样"发出即认为成功"。
-              mqtt::global_mqtt_client->publish("jkbms/battlog/replay", msg, 1);
+              // 2026-12-02：QoS 1 回退成 0。
+              //   实测：22:42 改成 QoS1 之后，补传消息一条都没落库
+              //   （Influx 里 topic=jkbms/battlog/replay 的最后一个点是 12-01 22:19，
+              //     也就是改 QoS1 之前）。QoS0 反而一直能到。
+              //   怀疑这套 ESPHome + EMQX Serverless 下 QoS1 的报文没有被正常投递/确认。
+              //   保留的改进：每轮 2 条、连上等 5 秒、断线即停 —— 这些降低丢包概率。
+              if (!mqtt::global_mqtt_client->publish("jkbms/battlog/replay", msg))
+                ok_all = false;
             }
           }
+
+          // 有任意一条没发出去 → 本轮不提交指针，下一轮重发同一批
+          //   （重发会产生重复点，但时间戳相同，Influx 会覆盖，不会脏数据）
+          if (!ok_all) {
+            ESP_LOGW("blog", "补传发送失败，本轮不提交指针（%d 条待重发）", n);
+            return;
+          }
+          id(blog_rsec) = rs; id(blog_ridx) = ri;
+          id(blog_rleft) = rl; id(blog_last_ts) = lt;
 
           if (rl == 0) {
             id(blog_rep) = false;
