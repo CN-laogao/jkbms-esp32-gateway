@@ -363,7 +363,7 @@ mqtt:
   password: ${mqtt_pass}
   # CA 证书（信任锚）：EMQX 控制台官方下载的那一张
   #   DigiCert Global Root G2，自签根证书，有效期到 2038-01-15。
-  #   来源：emqxsl-ca.crt（2026-11-26 从控制台下载）
+  #   来源：broker 控制台下载的 CA 证书
   certificate_authority: |
     -----BEGIN CERTIFICATE-----
     MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
