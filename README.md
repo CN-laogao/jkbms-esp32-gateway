@@ -262,6 +262,24 @@ docker compose up -d
 3. ~~断网 10 分钟自动重启~~ —— **已修**：`wifi.reboot_timeout: 10min → 0s`。实测断网 21 分钟，uptime 连续、数据一格不缺。
 4. EMQX 侧 ACL 需要自己配（默认已认证账号可读写全部 topic）。
 5. 单体 24 格是 24S 布局，串数不同要自己改 `cell_1..N`。
+6. 🔴 **断网期间蓝牙被“挤断”，补传后仍有 20~65 分钟空白 —— 未解决（2026-12-08）**
+
+   单板单射频，WiFi 断开后 station 反复**全信道扫描**，射频时间被占满，
+   BLE connection event 被错过 → supervision timeout（`rsn 0x8`）→ 链路断开 →
+   传感器读数变 `NAN` → **缓存不写**，所以那段时间根本没有数据可补。
+
+   ```
+   12-08 14:33 断网 → 15:49 恢复（76 分钟）
+   15:49:31  首批补传 2 条，ts 14:32:09 ~ 14:34:09     ← 只有 2 条
+   15:50:15  补传结束，已补到时间戳 15:49:12           ← 已追平，能补的都补了
+   ```
+   76 分钟应有约 38 条，实际只采到约 5 条 —— **不是补传丢，是没采到**。
+
+   ![断网期间曲线空白](docs/img/wifi-offline-gap-1504.png)
+
+   完整证据、已排除项、根因推理和 5 个候选方案（扫描被动化 / `fast_connect` /
+   MQTT 侧节流 / 双板 / 4G）见
+   **[docs/issue-wifi-offline-ble-dropout.md](docs/issue-wifi-offline-ble-dropout.md)**。
 
 ## Roadmap
 
@@ -269,6 +287,8 @@ docker compose up -d
 - [x] ~~MQTT 每 31 秒 No PING_RESP~~ —— 2026-12-01 定位为补传死循环，待 24h 验证
 - [ ] 均衡状态用 binary_sensor 表达（现在靠阈值推）
 - [ ] 多保护板支持（一个网关连多块 BMS）
+- [ ] 🔴 **断网期间蓝牙断采**（单射频抢占）—— 见[已知问题 6](#已知问题)，
+      候选方案：扫描被动化 → `fast_connect` → WiFi 节流 → 双板 / 4G
 
 ---
 
@@ -284,6 +304,7 @@ firmware/
 docs/
   architecture.svg         链路图
   BOM.md                   器件选型说明
+  issue-wifi-offline-ble-dropout.md  断网期间蓝牙断采的问题记录（未解决）
   wiring-power.svg         供电接线
   wiring-ds3231.svg        时钟接线
   img/                     看板截图与实物照片（9 张）
