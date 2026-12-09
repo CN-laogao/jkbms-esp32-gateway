@@ -1,61 +1,85 @@
-<svg viewBox="0 0 680 470" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
-<title>JK-BMS 采集链路：保护板 → ESP32-S3 → MQTT → InfluxDB → Grafana</title>
-<desc>保护板经 BLE 连到 ESP32-S3 网关，网关经 WiFi 用 MQTT 发到 mosquitto，再由 InfluxDB 存储、Grafana 展示。断网期间网关把数据写入 flash 环形缓存，联网后按原始时间戳补传。</desc>
+<svg viewBox="0 0 760 480" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>JK-BMS 采集链路：电池 → DC-DC → ESP32-S3 → MQTT → InfluxDB → Grafana（含 DS3231 时钟）</title>
+<desc>24S 锂电组经 DC-DC 降到 5V 给 ESP32-S3 供电；网关通过 BLE 读取极空保护板，经 WiFi + MQTT 发到 mosquitto，再由 InfluxDB 存储、Grafana 展示。DS3231 时钟模块给网关提供断网时仍可信的本地时间戳；断网期间数据写入 flash 环形缓存，联网后按原始时间戳补传。</desc>
 <defs>
   <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
     <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
   </marker>
 </defs>
 
+<!-- ── 取电链路 ────────────────────────────────── -->
 <g>
-  <rect x="120" y="40" width="260" height="56" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
-  <text x="250" y="60" font-family="sans-serif" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central">极空保护板 JK-BD6A24S6PD</text>
-  <text x="250" y="78" font-family="sans-serif" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central">24S · 45 Ah · 自带蓝牙</text>
+  <rect x="30" y="40" width="180" height="52" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+  <text x="120" y="60" font-family="sans-serif" font-size="13" font-weight="500" fill="#2C2C2A" text-anchor="middle" dominant-baseline="central">24S 锂电组</text>
+  <text x="120" y="78" font-family="sans-serif" font-size="12" fill="#5F5E5A" text-anchor="middle" dominant-baseline="central">72–80 V 直流母线</text>
+</g>
+<line x1="120" y1="92" x2="120" y2="120" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
+<g>
+  <rect x="30" y="124" width="180" height="56" rx="10" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+  <text x="120" y="144" font-family="sans-serif" font-size="13" font-weight="500" fill="#712B13" text-anchor="middle" dominant-baseline="central">DC-DC 降压模块</text>
+  <text x="120" y="162" font-family="sans-serif" font-size="11" fill="#993C1D" text-anchor="middle" dominant-baseline="central">80 V→5 V · 串 1 A 保险</text>
+</g>
+<line x1="210" y1="152" x2="246" y2="152" stroke="#993C1D" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="228" y="143" font-family="sans-serif" font-size="10" fill="#993C1D" text-anchor="middle" dominant-baseline="central">5V</text>
+
+<!-- ── 采集链主线 ──────────────────────────────── -->
+<g>
+  <rect x="250" y="40" width="260" height="56" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+  <text x="380" y="60" font-family="sans-serif" font-size="14" font-weight="500" fill="#633806" text-anchor="middle" dominant-baseline="central">极空保护板 JK-BD6A24S6PD</text>
+  <text x="380" y="78" font-family="sans-serif" font-size="12" fill="#854F0B" text-anchor="middle" dominant-baseline="central">24S · 45 Ah · 自带蓝牙</text>
 </g>
 
-<line x1="250" y1="96" x2="250" y2="120" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="266" y="108" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">BLE 2.4G（不拆包、不接线）</text>
+<line x1="380" y1="96" x2="380" y2="120" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="396" y="108" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">BLE 2.4G（不拆包）</text>
 
 <g>
-  <rect x="120" y="124" width="260" height="56" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
-  <text x="250" y="144" font-family="sans-serif" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central">ESP32-S3 网关（ESPHome）</text>
-  <text x="250" y="162" font-family="sans-serif" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central">解析帧 · 节流 · 离线缓存</text>
+  <rect x="250" y="124" width="260" height="56" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="380" y="144" font-family="sans-serif" font-size="14" font-weight="500" fill="#0C447C" text-anchor="middle" dominant-baseline="central">ESP32-S3 网关（ESPHome）</text>
+  <text x="380" y="162" font-family="sans-serif" font-size="12" fill="#185FA5" text-anchor="middle" dominant-baseline="central">解析帧 · 节流 · 离线缓存</text>
 </g>
 
-<line x1="250" y1="180" x2="250" y2="204" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="266" y="192" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">WiFi · MQTT（可选 TLS）</text>
+<line x1="380" y1="180" x2="380" y2="204" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="396" y="192" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">WiFi · MQTT（可选 TLS）</text>
 
 <g>
-  <rect x="120" y="208" width="260" height="56" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
-  <text x="250" y="228" font-family="sans-serif" font-size="14" font-weight="500" fill="#085041" text-anchor="middle" dominant-baseline="central">mosquitto（NAS）</text>
-  <text x="250" y="246" font-family="sans-serif" font-size="12" fill="#0F6E56" text-anchor="middle" dominant-baseline="central">jkbms/sensor/&lt;指标&gt;/state</text>
+  <rect x="250" y="208" width="260" height="56" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+  <text x="380" y="228" font-family="sans-serif" font-size="14" font-weight="500" fill="#085041" text-anchor="middle" dominant-baseline="central">mosquitto（NAS）</text>
+  <text x="380" y="246" font-family="sans-serif" font-size="12" fill="#0F6E56" text-anchor="middle" dominant-baseline="central">jkbms/sensor/&lt;指标&gt;/state</text>
 </g>
 
-<line x1="250" y1="264" x2="250" y2="288" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="266" y="276" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">telegraf 订阅入库</text>
+<line x1="380" y1="264" x2="380" y2="288" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="396" y="276" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">telegraf 订阅入库</text>
 
 <g>
-  <rect x="120" y="292" width="260" height="56" rx="10" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
-  <text x="250" y="312" font-family="sans-serif" font-size="14" font-weight="500" fill="#3C3489" text-anchor="middle" dominant-baseline="central">InfluxDB</text>
-  <text x="250" y="330" font-family="sans-serif" font-size="12" fill="#534AB7" text-anchor="middle" dominant-baseline="central">bucket：jkbms / jkbms_remote</text>
+  <rect x="250" y="292" width="260" height="56" rx="10" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+  <text x="380" y="312" font-family="sans-serif" font-size="14" font-weight="500" fill="#3C3489" text-anchor="middle" dominant-baseline="central">InfluxDB</text>
+  <text x="380" y="330" font-family="sans-serif" font-size="12" fill="#534AB7" text-anchor="middle" dominant-baseline="central">bucket：jkbms / jkbms_remote</text>
 </g>
 
-<line x1="250" y1="348" x2="250" y2="372" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="266" y="360" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">Flux 查询</text>
+<line x1="380" y1="348" x2="380" y2="372" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="396" y="360" font-family="sans-serif" font-size="12" fill="#5F5E5A" dominant-baseline="central">Flux 查询</text>
 
 <g>
-  <rect x="120" y="376" width="260" height="56" rx="10" fill="#FBEAF0" stroke="#993556" stroke-width="0.5"/>
-  <text x="250" y="396" font-family="sans-serif" font-size="14" font-weight="500" fill="#72243E" text-anchor="middle" dominant-baseline="central">Grafana</text>
-  <text x="250" y="414" font-family="sans-serif" font-size="12" fill="#993556" text-anchor="middle" dominant-baseline="central">总览 · 单体 · 曲线 · 事件</text>
+  <rect x="250" y="376" width="260" height="56" rx="10" fill="#FBEAF0" stroke="#993556" stroke-width="0.5"/>
+  <text x="380" y="396" font-family="sans-serif" font-size="14" font-weight="500" fill="#72243E" text-anchor="middle" dominant-baseline="central">Grafana</text>
+  <text x="380" y="414" font-family="sans-serif" font-size="12" fill="#993556" text-anchor="middle" dominant-baseline="central">总览 · 单体 · 曲线 · 事件</text>
 </g>
 
-<rect x="418" y="112" width="222" height="80" rx="10" fill="none" stroke="#B4B2A9" stroke-width="0.5" stroke-dasharray="4 3"/>
-<line x1="380" y1="152" x2="414" y2="152" stroke="#B4B2A9" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text x="529" y="134" font-family="sans-serif" font-size="13" font-weight="500" fill="#444441" text-anchor="middle" dominant-baseline="central">断网也不丢数据</text>
-<text x="529" y="154" font-family="sans-serif" font-size="12" fill="#5F5E5A" text-anchor="middle" dominant-baseline="central">写 flash 环形缓存 6 MB</text>
-<text x="529" y="172" font-family="sans-serif" font-size="12" fill="#5F5E5A" text-anchor="middle" dominant-baseline="central">联网后按原时间戳补传</text>
+<!-- ── DS3231 时钟模块 ─────────────────────────── -->
+<g>
+  <rect x="540" y="124" width="190" height="56" rx="10" fill="#FBF3E4" stroke="#8A6D1F" stroke-width="0.5"/>
+  <text x="635" y="144" font-family="sans-serif" font-size="13" font-weight="500" fill="#6B5312" text-anchor="middle" dominant-baseline="central">DS3231 时钟模块</text>
+  <text x="635" y="162" font-family="sans-serif" font-size="11" fill="#8A6D1F" text-anchor="middle" dominant-baseline="central">I2C · 断网也有可信时间</text>
+</g>
+<line x1="510" y1="152" x2="536" y2="152" stroke="#8A6D1F" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
 
-<text x="529" y="234" font-family="sans-serif" font-size="12" fill="#888780" text-anchor="middle" dominant-baseline="central">远端场景：</text>
-<text x="529" y="252" font-family="sans-serif" font-size="12" fill="#888780" text-anchor="middle" dominant-baseline="central">网关 → EMQX Cloud</text>
-<text x="529" y="270" font-family="sans-serif" font-size="12" fill="#888780" text-anchor="middle" dominant-baseline="central">→ 本地 bridge 拉回</text>
+<!-- ── 断网缓存说明 ────────────────────────────── -->
+<rect x="540" y="208" width="190" height="84" rx="10" fill="none" stroke="#B4B2A9" stroke-width="0.5" stroke-dasharray="4 3"/>
+<text x="635" y="230" font-family="sans-serif" font-size="13" font-weight="500" fill="#444441" text-anchor="middle" dominant-baseline="central">断网也不丢数据</text>
+<text x="635" y="250" font-family="sans-serif" font-size="11" fill="#5F5E5A" text-anchor="middle" dominant-baseline="central">写 flash 环形缓存 6 MB</text>
+<text x="635" y="268" font-family="sans-serif" font-size="11" fill="#5F5E5A" text-anchor="middle" dominant-baseline="central">联网后按原时间戳补传</text>
+
+<text x="635" y="322" font-family="sans-serif" font-size="11" fill="#888780" text-anchor="middle" dominant-baseline="central">远端场景：</text>
+<text x="635" y="340" font-family="sans-serif" font-size="11" fill="#888780" text-anchor="middle" dominant-baseline="central">网关 → EMQX Cloud</text>
+<text x="635" y="358" font-family="sans-serif" font-size="11" fill="#888780" text-anchor="middle" dominant-baseline="central">→ 本地 bridge 拉回</text>
 </svg>
